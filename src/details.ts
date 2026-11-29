@@ -2,7 +2,7 @@ import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, ScrollView, Text, truncateToWidth, type Component, type KeybindingsManager, type TUI } from "@earendil-works/pi-tui";
 
 /** Bounded viewport over the complete result; never a capped string-array widget. */
-export function createDetailsViewer(
+function createDetailsViewer(
   lines: string[],
   tui: TUI,
   theme: Theme,

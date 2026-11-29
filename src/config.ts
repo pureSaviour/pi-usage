@@ -8,7 +8,7 @@ export interface Field {
   value?: string | number | boolean;
   scale?: number;
 }
-export interface MetricMapping {
+interface MetricMapping {
   kind: "balance" | "quota";
   label: string;
   itemsPath?: string;
@@ -45,7 +45,6 @@ export interface Account {
   };
 }
 export interface Config {
-  version: 1;
   timeoutMs: number;
   accounts: Account[];
   disabledProviders: string[];
@@ -70,7 +69,7 @@ export async function loadConfig(): Promise<Config> {
   let raw: string;
   try { raw = await readFile(configPath(), "utf8"); }
   catch (error) {
-    if (object(error).code === "ENOENT") return { version: 1, timeoutMs: 15000, accounts: [], disabledProviders: [] };
+    if (object(error).code === "ENOENT") return { timeoutMs: 15000, accounts: [], disabledProviders: [] };
     throw new UsageError("error", "无法读取 pi-usage 配置文件。");
   }
   let data: Record<string, unknown>;
@@ -124,5 +123,5 @@ export async function loadConfig(): Promise<Config> {
       }
     } else if (a.response !== undefined) fail(`${a.id}.response 需要 request`);
   }
-  return { version: 1, timeoutMs, accounts: entries as Account[], disabledProviders: disabled as string[] };
+  return { timeoutMs, accounts: entries as Account[], disabledProviders: disabled as string[] };
 }

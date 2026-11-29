@@ -1,4 +1,3 @@
-import type { Account } from "./config.ts";
 import type { QueryAuth } from "./auth.ts";
 import { queryCodexUsage } from "./codex.ts";
 import { requestJson } from "./http.ts";
@@ -38,14 +37,13 @@ function balance(label: string, value: unknown, unit: string | undefined): Metri
 }
 function bearer(auth: QueryAuth, extra: Record<string, string> = {}): Record<string, string> {
   // Do not forward model-specific headers to a different billing host.
-  return { Authorization: `Bearer ${auth.token}`, Accept: "application/json", "User-Agent": "pi-usage/0.1.0", ...extra };
+  return { Authorization: `Bearer ${auth.token}`, Accept: "application/json", "User-Agent": "pi-usage", ...extra };
 }
 function requireMetrics(snapshot: Snapshot): Snapshot {
   if (!snapshot.metrics.length) throw new UsageError("error", "接口未返回可识别的余额/配额；此账户可能无此配额或接口结构已变更。");
   return snapshot;
 }
-export async function queryBuiltin(account: Account, auth: QueryAuth, signal: AbortSignal): Promise<Snapshot> {
-  const adapter = account.adapter ?? account.provider;
+export async function queryBuiltin(adapter: string, auth: QueryAuth, signal: AbortSignal): Promise<Snapshot> {
   const get = async (url: string, headers = bearer(auth)) => object(await requestJson(url, { headers }, signal));
   let snapshot: Snapshot;
   switch (adapter) {

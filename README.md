@@ -27,7 +27,13 @@ pi install npm:pi-usage-balances
 pi install git:github.com/pureSaviour/pi-usage
 ```
 
-选择一种安装方式即可，然后重启 Pi，或执行 `/reload`。不要同时启用其他注册 `/usage` 命令的扩展。
+测试版可指定 GitHub 标签安装：
+
+```bash
+pi install git:github.com/pureSaviour/pi-usage@v0.2.0-beta.1
+```
+
+测试版发布到 npm 时使用 `beta` 标签，不替换 `latest`。选择一种安装来源，然后重启 Pi 或执行 `/reload`；不要同时启用多个注册 `/usage` 的扩展。
 
 本地开发可用 `pi -e ./src/index.ts` 临时加载，或通过 `pi install /absolute/path/to/pi-usage` 安装。TypeScript 由 Pi 加载，无需构建。
 
@@ -40,7 +46,7 @@ npm 包名为 **[`pi-usage-balances`](https://www.npmjs.com/package/pi-usage-bal
 | `/usage` | 开关当前会话的底部状态栏，默认关闭 |
 | `/usage on`、`/usage off` | 显式开启、关闭 |
 | `/usage refresh` | 立即刷新已开启的状态栏 |
-| `/usage query` | 详细查询当前模型对应的账户 |
+| `/usage query` | 查询当前模型对应账户的详情，与状态栏使用同一查询来源 |
 | `/usage all` | 查询全部发现的账户 |
 | `/usage <账户ID或提供商ID>` | 查询指定账户或提供商 |
 | `/usage list` | 列出账户和内置适配器，不查询网络 |
@@ -59,7 +65,11 @@ DeepSeek · 余额 12.5 CNY
 
 开启、切换模型时立即查询；模型回复完全结束后，距上次尝试至少 60 秒才刷新。空闲时不轮询。关闭、切换模型或退出会话会取消相应请求，迟到结果不会覆盖新状态。
 
-同一提供商有多个查询账户时，状态栏只查询第一个匹配账户。值是最近一次查询结果，不是实时余额；开关不持久化，重启、切换会话或 `/reload` 后恢复关闭。
+状态栏和 `/usage query` 使用相同的账户选择规则。若匹配多个账户，状态栏只查第一个，详情展示全部匹配账户。同一个查询账户无论从状态栏、详情、指定账户还是 `/usage all` 查询，都使用它配置的同一认证和适配器。
+
+当前使用 `openai` 的 ChatGPT OAuth 登录、没有显式 OpenAI 查询账户，且已配置 `openai-codex` 时，状态栏和 `/usage query` 都显示 Codex 额度，例如 `ChatGPT / Codex · 剩余 72%`。这不改变推理登录，也不代表新 ChatGPT Plan Usage 剩余量。OpenAI API key 登录、禁用配置或显式 OpenAI 查询账户不会自动改查 Codex；`/usage openai` 始终显式查询 OpenAI 账户或同名账户 ID。
+
+值是最近一次查询结果，不是实时余额；开关不持久化，重启、切换会话或 `/reload` 后恢复关闭。
 
 ### 会话费用
 
@@ -139,7 +149,7 @@ Google/Gemini、Bedrock、Vertex、Azure 及其他未内置的服务会明确显
 - `enabled: false`：禁用该账户。
 - `disabledProviders`：仅禁用自动发现；显式账户仍按自身 enabled 控制。
 - 显式账户替代同一 provider 的自动账户，包括禁用账户，避免重复查询。
-- 当前模型查询只匹配当前 provider：优先同名账户 ID，否则选择该 provider 全部启用账户。指定目标时优先精确账户 ID，再按 provider 匹配。
+- 当前模型查询默认匹配当前 provider：优先该 provider 下的同名账户 ID，否则选择该 provider 全部启用账户。上文的 OpenAI ChatGPT OAuth → Codex 规则使用相同的匹配顺序。指定目标时优先精确账户 ID，再按 provider 匹配。
 - ID 只能以字母或数字起头，后续允许字母、数字、下划线、点和连字符；不得重复或使用命令保留字。
 - `timeoutMs` 默认 15000，允许 1000–60000 的整数，覆盖认证和账户查询。未知字段会报错。自动发现按提供商去重，最多 4 个账户并发。
 

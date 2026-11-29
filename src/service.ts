@@ -5,6 +5,8 @@ import { queryCustom } from "./custom.ts";
 import { UsageError, type Result } from "./types.ts";
 import type { Account, Config } from "./config.ts";
 
+const CODEX = "openai-codex";
+
 export function accountsFor(config: Config, ctx: ExtensionContext): Account[] {
   const configuredProviders = new Set(config.accounts.map(a => a.provider));
   const configuredIds = new Set(config.accounts.map(a => a.id));
@@ -12,6 +14,7 @@ export function accountsFor(config: Config, ctx: ExtensionContext): Account[] {
     ...ctx.modelRegistry.getAll().map(m => m.provider),
     ...ctx.modelRegistry.getRegisteredProviderIds(),
     ...(ctx.model ? [ctx.model.provider] : []),
+    CODEX, // A Codex login can exist without any Codex models in the catalog.
   ]);
   const automatic: Account[] = [];
   for (const provider of providers) {
@@ -22,27 +25,38 @@ export function accountsFor(config: Config, ctx: ExtensionContext): Account[] {
   return [...automatic, ...config.accounts.filter(a => a.enabled !== false)];
 }
 
-export function selectAccounts(config: Config, ctx: ExtensionContext, target?: string): Account[] {
-  const accounts = accountsFor(config, ctx);
-  if (target === "all") return accounts;
-  const provider = target || ctx.model?.provider;
-  if (!provider) return [];
-  // Current-model queries must not pick an unrelated provider just because
-  // a custom account happens to have the same ID as the current provider.
-  const matching = target ? accounts : accounts.filter(a => a.provider === provider);
-  const exact = matching.filter(a => a.id === provider);
-  const selected = exact.length ? exact : matching.filter(a => a.provider === provider);
-  if (selected.length) return selected;
-  if (config.disabledProviders.includes(provider) || config.accounts.some(a => a.provider === provider || a.id === provider)) return [];
-  // Explain missing auth or unsupported queries rather than silently omitting them.
-  return [{ id: provider, provider }];
+function matchAccounts(accounts: Account[], provider: string, byAccountId = false): Account[] {
+  const exact = accounts.find(a => a.id === provider && (byAccountId || a.provider === provider));
+  return exact ? [exact] : accounts.filter(a => a.provider === provider);
 }
 
-export async function queryAccount(account: Account, config: Config, ctx: ExtensionContext, shutdown: AbortSignal): Promise<Result> {
+function selectAccounts(config: Config, ctx: ExtensionContext, target?: string): Account[] {
+  const model = ctx.model;
+  const provider = target || model?.provider;
+  if (!provider) return [];
+  const accounts = accountsFor(config, ctx);
+  if (target === "all") return accounts;
+
+  const selected = matchAccounts(accounts, provider, Boolean(target));
+  const configured = config.accounts.some(a => a.provider === provider);
+  if (!selected.length && (configured || config.disabledProviders.includes(provider) || config.accounts.some(a => a.id === provider))) return [];
+
+  // Current OpenAI ChatGPT subscription queries can show a separately configured
+  // Codex account. All views use the same order and the selected account owns
+  // both its credentials and adapter. An explicit OpenAI query never switches.
+  if (!target && model?.provider === "openai" && !configured && ctx.modelRegistry.isUsingOAuth(model)) {
+    const codex = matchAccounts(accounts, CODEX);
+    if (codex.length) return codex;
+  }
+  // Explain missing auth or unsupported queries rather than silently omitting them.
+  return selected.length ? selected : [{ id: provider, provider }];
+}
+
+async function queryAccount(account: Account, config: Config, ctx: ExtensionContext, shutdown: AbortSignal): Promise<Result> {
+  const adapter = account.adapter ?? account.provider;
   const result = {
-    id: account.id,
     provider: account.provider,
-    name: account.name ?? BUILTINS[account.adapter ?? account.provider]?.name ?? account.id,
+    name: account.name ?? BUILTINS[adapter]?.name ?? account.id,
     auth: undefined as Result["auth"],
   };
   const signal = AbortSignal.any([shutdown, AbortSignal.timeout(config.timeoutMs)]);
@@ -55,13 +69,13 @@ export async function queryAccount(account: Account, config: Config, ctx: Extens
       if (signal.aborted) onAbort();
     });
     const query = async () => {
-      if (!account.request && !BUILTINS[account.adapter ?? account.provider]) return unsupported(account.adapter ?? account.provider);
+      if (!account.request && !BUILTINS[adapter]) return unsupported(adapter);
       const auth = account.authSource === "codex-cli" ? await readCodexCliAuth(signal)
         : !account.request || account.request.usePiAuth || account.tokenEnv
           ? await resolveAuth(ctx, account.provider, account.tokenEnv) : undefined;
       signal.throwIfAborted();
       if (auth) result.auth = auth.oauth ? "oauth" : "api";
-      return account.request ? queryCustom(account, auth, signal) : queryBuiltin(account, auth!, signal);
+      return account.request ? queryCustom(account, auth, signal) : queryBuiltin(adapter, auth!, signal);
     };
     const snapshot = await Promise.race([query(), cancelled]);
     return { ...result, status: "ok", snapshot, checkedAt: new Date().toISOString() };
@@ -76,7 +90,11 @@ export async function queryAccount(account: Account, config: Config, ctx: Extens
   }
 }
 
-export async function queryAccounts(accounts: Account[], config: Config, ctx: ExtensionContext, signal: AbortSignal): Promise<Result[]> {
+/** Shared entry point. The footer limits the same ordered query to its first account. */
+export async function queryUsage(config: Config, ctx: ExtensionContext, signal: AbortSignal,
+  { target, firstOnly }: { target?: string; firstOnly?: boolean } = {}): Promise<Result[]> {
+  const selected = selectAccounts(config, ctx, target);
+  const accounts = firstOnly ? selected.slice(0, 1) : selected;
   const results: Result[] = new Array(accounts.length);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(4, accounts.length) }, async () => {

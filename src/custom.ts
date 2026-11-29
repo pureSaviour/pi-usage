@@ -4,7 +4,7 @@ import { requestJson } from "./http.ts";
 import { array, numeric, object, quota, text, timestamp, UsageError, type Metric, type Snapshot } from "./types.ts";
 
 // Deliberately a field path, not JSONPath/eval. Own properties only.
-export function atPath(root: unknown, path: string): unknown {
+function atPath(root: unknown, path: string): unknown {
   if (path === "$" || path === "") return root;
   const parts = path.replace(/^\$\.?/, "").replace(/\[(\d+)\]/g, ".$1").split(".");
   let value = root;

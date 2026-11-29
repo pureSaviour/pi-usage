@@ -22,16 +22,20 @@ export function summarizeSessionUsage(entries: readonly unknown[]): Map<string, 
       total: emptyUsage(),
       models: new Map<string, ModelUsage>(),
     };
-    const item = group.models.get(model) ?? { ...emptyCounters(), provider, model, providerReported: false };
-    for (const target of [item, group.total]) {
-      target.cost += costTotal;
-      target.inputTokens += input;
-      target.outputTokens += output;
-      target.cacheReadTokens += cacheRead;
-      target.cacheWriteTokens += cacheWrite;
-      target.totalTokens += tokens;
-      target.calls++;
-    }
+    const item = group.models.get(model) ?? {
+      ...emptyCounters(), model, providerReported: false,
+      inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
+    };
+    item.inputTokens += input;
+    item.outputTokens += output;
+    item.cacheReadTokens += cacheRead;
+    item.cacheWriteTokens += cacheWrite;
+    item.cost += costTotal;
+    item.totalTokens += tokens;
+    item.calls++;
+    group.total.cost += costTotal;
+    group.total.totalTokens += tokens;
+    group.total.calls++;
     // Per-model flag means "contains reported cost"; the total flag means
     // "every call reported cost", so mixed data is never labelled an invoice.
     item.providerReported ||= cost.totalFromProvider === true;
@@ -48,10 +52,7 @@ export function summarizeSessionUsage(entries: readonly unknown[]): Map<string, 
 }
 
 function emptyCounters(): Omit<SessionUsage, "models"> {
-  return {
-    cost: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0,
-    cacheWriteTokens: 0, totalTokens: 0, calls: 0, providerReported: true,
-  };
+  return { cost: 0, totalTokens: 0, calls: 0, providerReported: true };
 }
 export function emptyUsage(): SessionUsage {
   return { ...emptyCounters(), models: [] };

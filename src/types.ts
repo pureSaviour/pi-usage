@@ -14,23 +14,23 @@ export interface Snapshot {
   plan?: string;
   notes?: string[];
 }
-export interface ModelUsage {
-  provider: string;
-  model: string;
+interface UsageTotals {
   cost: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
   totalTokens: number;
   calls: number;
   providerReported: boolean;
 }
-export interface SessionUsage extends Omit<ModelUsage, "provider" | "model"> {
+export interface ModelUsage extends UsageTotals {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+export interface SessionUsage extends UsageTotals {
   models: ModelUsage[];
 }
 export interface Result {
-  id: string;
   name: string;
   provider: string;
   status: "ok" | "unsupported" | "missing-auth" | "error";
@@ -48,7 +48,7 @@ export class UsageError extends Error {
     this.status = status;
   }
 }
-export type JsonObject = Record<string, unknown>;
+type JsonObject = Record<string, unknown>;
 export function object(value: unknown): JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }

@@ -1,6 +1,6 @@
 {
   "name": "pi-usage-balances",
-  "version": "0.1.0",
+  "version": "0.2.0-beta.1",
   "description": "On-demand account balances and subscription quotas for Pi",
   "type": "module",
   "repository": {
@@ -8,9 +8,13 @@
     "url": "git+https://github.com/pureSaviour/pi-usage.git"
   },
   "homepage": "https://github.com/pureSaviour/pi-usage#readme",
-  "bugs": { "url": "https://github.com/pureSaviour/pi-usage/issues" },
+  "bugs": {
+    "url": "https://github.com/pureSaviour/pi-usage/issues"
+  },
   "author": "pureSaviour",
-  "publishConfig": { "access": "public" },
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT",
   "keywords": [
     "pi-package",

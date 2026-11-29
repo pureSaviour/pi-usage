@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { configPath, loadConfig } from "./config.ts";
-import { accountsFor, queryAccounts, selectAccounts } from "./service.ts";
+import { accountsFor, queryUsage } from "./service.ts";
 import { UsageStatus } from "./status.ts";
 import { emptyUsage, summarizeSessionUsage } from "./session.ts";
 import { BUILTINS } from "./providers.ts";
@@ -13,7 +13,7 @@ const HELP = [
   "/usage                 开关当前会话的底部余额状态栏",
   "/usage on | off        显式开启 / 关闭状态栏",
   "/usage refresh         立即刷新已开启的状态栏",
-  "/usage query           详细查询当前模型对应的账户",
+  "/usage query           查询当前模型对应账户的详情，与状态栏同源",
   "/usage all             查询全部已配置账户，最多 4 路并发",
   "/usage <账户ID/提供商>   查询指定账户或提供商",
   "/usage list            列出账户与内置适配器",
@@ -94,14 +94,13 @@ export default function piUsage(pi: ExtensionAPI): void {
             "", `配置文件：${safe(configPath())}`, "多个自定义账户可使用不同 id、相同 provider。"], signal);
           return;
         }
-        const selected = selectAccounts(config, ctx, command === "query" ? undefined : command);
-        if (!selected.length) {
+        show(ctx, ["pi-usage · 正在查询账户…"]);
+        const results = await queryUsage(config, ctx, signal, { target: command === "query" ? undefined : command });
+        if (signal.aborted) return;
+        if (!results.length) {
           show(ctx, ["pi-usage：没有可查询账户。请先 /login、选择模型，或添加用户级配置。", `配置文件：${safe(configPath())}`, "/usage list 查看账户；/usage help 查看帮助。"]);
           return;
         }
-        show(ctx, [`pi-usage · 正在查询 ${selected.length} 个账户…`]);
-        const results = await queryAccounts(selected, config, ctx, signal);
-        if (signal.aborted) return;
         if (results.some(result => result.auth === "api")) {
           const usage = summarizeSessionUsage(ctx.sessionManager.getBranch());
           for (const result of results)
