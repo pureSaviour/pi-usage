@@ -1,6 +1,9 @@
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { readStoredCredential, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Account } from "./config.ts";
-import { object, text, UsageError } from "./types.ts";
+import { numeric, object, text, UsageError } from "./types.ts";
 
 export interface QueryAuth {
   token: string;
@@ -8,20 +11,48 @@ export interface QueryAuth {
   accountId?: string;
   openAIDirect?: boolean;
 }
-function openAIMetadata(token: string): Pick<QueryAuth, "accountId" | "openAIDirect"> {
+function tokenClaims(token: string): Record<string, unknown> {
   // Routing hints only, not identity verification. Never log or expose claims.
+  try { return object(JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"))); }
+  catch { return {}; } // Opaque access tokens can still be resolved by their owning client.
+}
+function openAIMetadata(claims: Record<string, unknown>): Pick<QueryAuth, "accountId" | "openAIDirect"> {
+  const scopes = typeof claims.scope === "string" ? claims.scope.split(/\s+/) : [];
+  return {
+    accountId: text(object(claims["https://api.openai.com/auth"]).chatgpt_account_id),
+    // Both OAuth flows can use the api.openai.com/v1 audience. Only the
+    // direct-use scope (or the known Pi openai flow below) distinguishes them.
+    openAIDirect: scopes.includes("chatgpt.tokens.use.direct"),
+  };
+}
+
+/** Opt-in, read-only access. Leave refresh token rotation to the Codex CLI. */
+export async function readCodexCliAuth(signal: AbortSignal): Promise<QueryAuth> {
+  let data: Record<string, unknown>;
   try {
-    const claims = object(JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")));
-    const scopes = typeof claims.scope === "string" ? claims.scope.split(/\s+/) : [];
-    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    return {
-      accountId: text(object(claims["https://api.openai.com/auth"]).chatgpt_account_id),
-      openAIDirect: scopes.includes("chatgpt.tokens.use.direct") || audiences.includes("https://api.openai.com/v1"),
-    };
-  } catch { return {}; } // Opaque tokens are valid too.
+    const path = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "auth.json");
+    data = object(JSON.parse(await readFile(path, { encoding: "utf8", signal })));
+  } catch {
+    signal.throwIfAborted();
+    throw new UsageError("missing-auth", "未能读取 Codex CLI 的 auth.json；请检查 CODEX_HOME 和 Codex 的 ChatGPT 登录状态。");
+  }
+  const tokens = object(data.tokens);
+  const token = text(tokens.access_token);
+  if (!token || token.startsWith("sk-") || (data.auth_mode !== undefined && data.auth_mode !== "chatgpt"))
+    throw new UsageError("missing-auth", "Codex CLI 未提供 ChatGPT OAuth 文件凭据；API key 和系统钥匙串不能用于此读取方式。");
+  const claims = tokenClaims(token);
+  const expireSeconds = numeric(claims.exp);
+  if (expireSeconds !== undefined && expireSeconds <= Date.now() / 1000)
+    throw new UsageError("missing-auth", "Codex CLI 的访问令牌已过期；请在 Codex CLI 中刷新登录或重新执行 codex login。");
+  const metadata = openAIMetadata(claims);
+  const storedId = text(tokens.account_id);
+  if (storedId && metadata.accountId && storedId !== metadata.accountId)
+    throw new UsageError("missing-auth", "Codex CLI 记录的账户与访问令牌不一致；未发送查询，请检查 CLI 登录。");
+  return { ...metadata, token, oauth: true, accountId: storedId ?? metadata.accountId };
 }
 /** Offline auth kind check. Never resolves secrets or refreshes OAuth. */
 export function isApiAccount(ctx: ExtensionContext, account: Account): boolean {
+  if (account.authSource === "codex-cli") return false;
   if (account.tokenEnv) return true;
   if (account.request && !account.request.usePiAuth) return false;
   const status = ctx.modelRegistry.getProviderAuthStatus(account.provider);
@@ -37,7 +68,7 @@ export async function resolveAuth(ctx: ExtensionContext, provider: string, token
   if (tokenEnv) {
     const token = process.env[tokenEnv];
     if (!token) throw new UsageError("missing-auth", `请设置环境变量 ${tokenEnv}。`);
-    const metadata = openAIMetadata(token);
+    const metadata = openAIMetadata(tokenClaims(token));
     return { token, oauth: Boolean(metadata.openAIDirect || metadata.accountId || token.startsWith("sk-ant-oat")), ...metadata };
   }
   let resolved;
@@ -61,7 +92,16 @@ export async function resolveAuth(ctx: ExtensionContext, provider: string, token
     }
   }
   if (!token) throw new UsageError("missing-auth", `未找到 ${provider} 的可用凭据，请先 /login 或配置 tokenEnv。`);
-  return { token, oauth, ...openAIMetadata(token),
+  const metadata = openAIMetadata(tokenClaims(token));
+  if (provider === "openai-codex" && oauth && !metadata.accountId && !metadata.openAIDirect) {
+    // Use stored metadata only when it belongs to the exact resolved access token.
+    // Never pair a refreshed token or another account with an unrelated account ID.
+    try {
+      const stored = readStoredCredential(provider);
+      if (stored?.type === "oauth" && stored.access === token) metadata.accountId = text(stored.accountId);
+    } catch { /* No safe account ID fallback. */ }
+  }
+  return { token, oauth, ...metadata,
     // Current Pi's openai OAuth flow is the direct API grant. This fallback
     // also covers opaque access tokens without inspecting stored credentials.
     ...(provider === "openai" && oauth ? { openAIDirect: true } : {}),

@@ -81,7 +81,7 @@ DeepSeek · 余额 12.5 CNY
 | --- | --- | --- |
 | `deepseek` | 总余额、充值、赠送 | API key；币种由服务端返回 |
 | `openai` | 新 ChatGPT Plan Usage 的能力限制与官方用量页 | 暂无已核实的直接配额接口；普通 OpenAI API key 也不支持余额查询 |
-| `openai-codex` | 主/次窗口、附加窗口、额外积分 | 旧 Codex OAuth；实验性非公开接口 |
+| `openai-codex` | 5 小时、周及其他实际返回的周期，模型附加额度和积分 | Codex OAuth；实验性非公开接口 |
 | `anthropic` | Claude 5 小时、周及分组窗口 | 有查询权限的 OAuth；实验性非公开接口，普通 API key 不支持 |
 | `github-copilot` | 服务端返回的订阅配额类别 | 原始 GitHub OAuth token；实验性非公开接口；自定义 Enterprise 域需自定义查询 |
 | `kimi-coding` | 5 小时、周、月配额或旧版窗口 | Kimi Code key/OAuth；实验性接口 |
@@ -92,7 +92,19 @@ DeepSeek · 余额 12.5 CNY
 | `vercel-ai-gateway` | 网关可用余额 | AI Gateway key |
 | `siliconflow` | 总余额、充值、赠送 | 中国区 API key |
 
-**新旧 OpenAI 认证不混用。** 新 `openai` 登录的令牌面向 `api.openai.com/v1`，不能用来查询旧 Codex 的 `wham/usage`。插件会停止这类请求，提示前往 [ChatGPT Settings → Usage](https://chatgpt.com/settings/usage)，不会要求为此重新登录、交换令牌或回退到另一账户。已单独登录旧 Codex 时，可显式查询 `/usage openai-codex`；其窗口不代表新授权的配额，也不是 ChatGPT 网页全部模型的消息限额。
+### 直查 Codex 订阅额度
+
+在 Pi 中通过 `/login openai-codex` 登录 Codex，再执行 `/usage openai-codex`。Pi 负责解析和自动刷新自己的 OAuth 凭据；插件用访问令牌和匹配的 `ChatGPT-Account-Id` 向 `GET https://chatgpt.com/backend-api/wham/usage` 查询。缺少账户 ID 时不发请求，以免读到默认账户。
+
+- 按 `limit_window_seconds` 识别并排序周期，不把 `primary_window` 固定当作五小时。重置时间、模型附加限额和积分只在服务端提供时展示。缺失窗口不会按 100% 剩余补齐；积分不是美元。
+- 新 `openai` 登录的 ChatGPT Plan Usage 令牌与 Codex OAuth 不混用；普通 OpenAI API key 也不能查询 Codex 配额。新授权用量请看 [ChatGPT Settings → Usage](https://chatgpt.com/settings/usage)。Codex 配额不代表 ChatGPT 网页所有模型的消息限额。
+- 已在 Codex CLI 登录且保存了文件凭据时，可以在用户配置 `accounts` 中显式指定如下账户，再执行 `/usage codex-cli`：
+
+  ```json
+  { "id": "codex-cli", "name": "Codex CLI", "provider": "openai-codex", "authSource": "codex-cli" }
+  ```
+
+  只读 `$CODEX_HOME/auth.json` 或 `~/.codex/auth.json`；不支持钥匙串，不使用或轮换 refresh token。过期后请在 Codex CLI 刷新登录。不会自动从 Pi 切换到 CLI；如要同时保留两个查询来源，再显式添加一个未设置 `authSource` 的 `openai-codex` 账户。
 
 Google/Gemini、Bedrock、Vertex、Azure 及其他未内置的服务会明确显示不支持。推理凭据不等于组织级账单权限，可用自定义 HTTP 查询接入确有权限的数据源。
 
@@ -223,6 +235,7 @@ npm publish --access public
 - [OpenAI 用量查看](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions#tracking-usage) · [令牌受众与 scope](https://developers.openai.com/siwc/token-sharing-open-source/token-reference)
 - [DeepSeek 余额接口](https://api-docs.deepseek.com/api/get-user-balance) · [Moonshot 余额接口](https://platform.moonshot.ai/docs/api/balance)
 - [OpenRouter key 接口](https://openrouter.ai/docs/api-reference/api-keys/get-current-key) · [Vercel AI Gateway](https://ai-sdk.dev/providers/ai-sdk-providers/ai-gateway)
+- [pi-codex-usage](https://github.com/inouemoby/pi-codex-usage)：参考 Codex 端点和附加窗口结构；Pi 凭据刷新仍交由 Pi 管理。
 - [CodexBar 的公开提供商协议资料](https://github.com/steipete/CodexBar/tree/main/Sources/CodexBarCore/Providers)：仅参考协议与字段语义，本项目独立实现，不依赖 CodexBar。
 
 MIT License. 术语见 [GLOSSARY.md](GLOSSARY.md)。

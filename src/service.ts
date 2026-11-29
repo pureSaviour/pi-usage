@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isApiAccount, resolveAuth } from "./auth.ts";
+import { isApiAccount, readCodexCliAuth, resolveAuth } from "./auth.ts";
 import { BUILTINS, queryBuiltin, unsupported } from "./providers.ts";
 import { queryCustom } from "./custom.ts";
 import { UsageError, type Result } from "./types.ts";
@@ -56,8 +56,9 @@ export async function queryAccount(account: Account, config: Config, ctx: Extens
     });
     const query = async () => {
       if (!account.request && !BUILTINS[account.adapter ?? account.provider]) return unsupported(account.adapter ?? account.provider);
-      const auth = !account.request || account.request.usePiAuth || account.tokenEnv
-        ? await resolveAuth(ctx, account.provider, account.tokenEnv) : undefined;
+      const auth = account.authSource === "codex-cli" ? await readCodexCliAuth(signal)
+        : !account.request || account.request.usePiAuth || account.tokenEnv
+          ? await resolveAuth(ctx, account.provider, account.tokenEnv) : undefined;
       signal.throwIfAborted();
       if (auth) result.auth = auth.oauth ? "oauth" : "api";
       return account.request ? queryCustom(account, auth, signal) : queryBuiltin(account, auth!, signal);

@@ -88,7 +88,7 @@ export default function piUsage(pi: ExtensionAPI): void {
         if (signal.aborted) return;
         if (command === "list") {
           const accounts = accountsFor(config, ctx);
-          await showDetails(ctx, ["pi-usage · 账户", ...accounts.map(a => `  ${safe(a.id)} → ${safe(a.provider)}${a.request ? " · 自定义 HTTP" : BUILTINS[a.adapter ?? a.provider] ? "" : " · 暂无内置查询"}`),
+          await showDetails(ctx, ["pi-usage · 账户", ...accounts.map(a => `  ${safe(a.id)} → ${safe(a.provider)}${a.request ? " · 自定义 HTTP" : a.authSource === "codex-cli" ? " · Codex CLI" : BUILTINS[a.adapter ?? a.provider] ? "" : " · 暂无内置查询"}`),
             "", "内置适配器，* 表示实验性或非公开查询接口：",
             ...Object.entries(BUILTINS).map(([id, info]) => `  ${id}${info.experimental ? " *" : ""}`),
             "", `配置文件：${safe(configPath())}`, "多个自定义账户可使用不同 id、相同 provider。"], signal);

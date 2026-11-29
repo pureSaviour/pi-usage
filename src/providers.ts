@@ -1,5 +1,6 @@
 import type { Account } from "./config.ts";
 import type { QueryAuth } from "./auth.ts";
+import { queryCodexUsage } from "./codex.ts";
 import { requestJson } from "./http.ts";
 import { array, compact, numeric, object, quota, text, timestamp, UsageError, type Metric, type Snapshot } from "./types.ts";
 
@@ -43,16 +44,6 @@ function requireMetrics(snapshot: Snapshot): Snapshot {
   if (!snapshot.metrics.length) throw new UsageError("error", "接口未返回可识别的余额/配额；此账户可能无此配额或接口结构已变更。");
   return snapshot;
 }
-function codexWindows(value: unknown, prefix = ""): Metric[] {
-  const rate = object(value);
-  return compact(["primary_window", "secondary_window"].map((key, i) => {
-    const w = object(rate[key]);
-    const seconds = numeric(w.limit_window_seconds);
-    const label = seconds === 18000 ? "5 小时" : seconds === 604800 ? "周限额" : seconds ? `${seconds / 3600} 小时` : i === 0 ? "主窗口（周期未提供）" : "次窗口（周期未提供）";
-    const reset = timestamp(w.reset_at) ?? (numeric(w.reset_after_seconds) === undefined ? undefined : timestamp(Date.now() + numeric(w.reset_after_seconds)! * 1000, "milliseconds"));
-    return quota(`${prefix}${label}`, { usedPercent: numeric(w.used_percent), resetAt: reset });
-  }));
-}
 export async function queryBuiltin(account: Account, auth: QueryAuth, signal: AbortSignal): Promise<Snapshot> {
   const adapter = account.adapter ?? account.provider;
   const get = async (url: string, headers = bearer(auth)) => object(await requestJson(url, { headers }, signal));
@@ -67,25 +58,11 @@ export async function queryBuiltin(account: Account, auth: QueryAuth, signal: Ab
       break;
     }
     case "openai":
-    case "openai-codex": {
-      if (auth.openAIDirect)
-        throw new UsageError("unsupported", "已识别新 OpenAI / ChatGPT Plan Usage 认证；该令牌面向 api.openai.com，不能用于旧 Codex 的 wham/usage。当前尚无已核实的直接配额查询接口，请在 https://chatgpt.com/settings/usage 查看。无需为此重新登录；如已单独登录旧 Codex，可用 /usage openai-codex 查询其配额（不代表新授权配额）。");
-      if (adapter === "openai" && !auth.oauth && !auth.accountId)
-        throw new UsageError("unsupported", "OpenAI API key 没有受支持的余额接口。新 ChatGPT Plan Usage 登录也暂不支持直接查询配额，请在 https://chatgpt.com/settings/usage 查看。");
-      const headers = bearer(auth);
-      if (auth.accountId) headers["ChatGPT-Account-Id"] = auth.accountId;
-      const data = await get("https://chatgpt.com/backend-api/wham/usage", headers);
-      const metrics = codexWindows(data.rate_limit);
-      for (const entry of array(data.additional_rate_limits)) {
-        const row = object(entry);
-        metrics.push(...codexWindows(row.rate_limit, `${text(row.limit_name) ?? text(row.metered_feature) ?? "附加限额"} · `));
-      }
-      const credits = object(data.credits);
-      const credit = quota("额外积分", { remaining: numeric(credits.balance), unit: "credits", unlimited: credits.unlimited === true });
-      if (credit) metrics.push(credit);
-      snapshot = { plan: text(data.plan_type), metrics, notes: ["非公开接口；展示 Codex 订阅配额，不代表 ChatGPT 网页所有模型的消息限额。未返回的窗口不会被推测为 100% 剩余。"] };
-      break;
-    }
+      throw new UsageError("unsupported", auth.oauth || auth.openAIDirect
+        ? "新 ChatGPT Plan Usage 登录暂无已核实的直接配额接口，请在 https://chatgpt.com/settings/usage 查看。已单独登录 Codex 时，可用 /usage openai-codex 查询 Codex 配额。"
+        : "OpenAI API key 没有受支持的余额接口，也不能用于 Codex 订阅额度查询。");
+    case "openai-codex":
+      return queryCodexUsage(auth, signal);
     case "anthropic": {
       if (!auth.oauth && !auth.token.startsWith("sk-ant-oat"))
         throw new UsageError("unsupported", "Anthropic 普通 API key 无余额查询接口。Claude Pro/Max 配额需要 OAuth 凭据，且令牌需有 user:profile 等查询权限。");

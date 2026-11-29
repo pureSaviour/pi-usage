@@ -28,6 +28,7 @@ export interface Account {
   provider: string;
   adapter?: string;
   tokenEnv?: string;
+  authSource?: "codex-cli";
   enabled?: boolean;
   request?: {
     url: string;
@@ -86,11 +87,13 @@ export async function loadConfig(): Promise<Config> {
   const ids = new Set<string>();
   for (const entry of entries) {
     const a = object(entry);
-    onlyKeys(a, ["id", "name", "provider", "adapter", "tokenEnv", "enabled", "request", "response"], "account");
+    onlyKeys(a, ["id", "name", "provider", "adapter", "tokenEnv", "authSource", "enabled", "request", "response"], "account");
     if (typeof a.id !== "string" || !/^[a-zA-Z0-9][\w.-]*$/.test(a.id) || ["all", "help", "list", "clear", "on", "off", "refresh", "query"].includes(a.id) || ids.has(a.id)) fail("account.id 无效、重复或为保留字");
     ids.add(a.id);
     if (typeof a.provider !== "string" || !a.provider.trim()) fail(`${a.id}.provider`);
     for (const key of ["name", "adapter", "tokenEnv"]) if (a[key] !== undefined && (typeof a[key] !== "string" || !a[key])) fail(`${a.id}.${key}`);
+    if (a.authSource !== undefined && (a.authSource !== "codex-cli" || (a.adapter ?? a.provider) !== "openai-codex" || a.tokenEnv !== undefined || a.request !== undefined))
+      fail(`${a.id}.authSource 仅允许内置 openai-codex 使用 codex-cli，且不能配置 tokenEnv 或 request`);
     if (a.enabled !== undefined && typeof a.enabled !== "boolean") fail(`${a.id}.enabled`);
     if (a.request !== undefined) {
       const r = object(a.request);
