@@ -8,7 +8,7 @@ import { renderResults, safe, withoutParentheses } from "./render.ts";
 import { showDetails } from "./details.ts";
 import { UsageError } from "./types.ts";
 import { discoverHints } from "./integration.ts";
-import { answerQueries } from "./query.ts";
+import { answerQueries, SessionGate } from "./query.ts";
 
 const HELP = [
   "pi-usage",
@@ -40,25 +40,26 @@ export default function piUsage(pi: ExtensionAPI): void {
   const hints = () => discoverHints(pi.events);
   const status = new UsageStatus(hints);
   // Context of the live session, for queries other extensions send over the event bus.
-  let session: ExtensionContext | undefined;
+  const session = new SessionGate<ExtensionContext>();
   answerQueries(pi.events, {
-    run(providers, signal) {
-      const ctx = session;
-      if (!ctx) return undefined;
-      const combined = AbortSignal.any([lifetime.signal, signal]);
-      return loadConfig().then(config => queryUsage(config, ctx, combined, { target: "all", hints: hints(), providers }));
+    async run(providers, signal) {
+      // A query sent during startup may arrive before session_start below has run.
+      const ctx = await session.wait(signal, 5000);
+      if (!ctx) throw new Error("pi-usage has no active session.");
+      const config = await loadConfig();
+      return queryUsage(config, ctx, AbortSignal.any([lifetime.signal, signal]), { target: "all", hints: hints(), providers });
     },
-    session: () => session ? summarizeSessionUsage(session.sessionManager.getBranch()) : new Map(),
+    session: () => session.value ? summarizeSessionUsage(session.value.sessionManager.getBranch()) : new Map(),
   });
   pi.on("session_start", (_event, ctx) => {
     lifetime.abort();
     lifetime = new AbortController(); active = undefined;
-    session = ctx;
+    session.open(ctx);
     status.stop(ctx);
   });
   pi.on("session_shutdown", (_event, ctx) => {
     lifetime.abort(); active = undefined;
-    session = undefined;
+    session.close();
     status.stop(ctx);
   });
   // Start async queries without delaying model selection or agent event dispatch.

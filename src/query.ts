@@ -40,6 +40,45 @@ export interface QueryRunner {
   session?(): Map<string, SessionUsage>;
 }
 
+/**
+ * The live session, for queries that arrive before pi-usage's own
+ * `session_start` handler ran: extensions start in load order, so another
+ * extension may ask first. Such a query waits for the session instead of
+ * failing, which keeps the load order irrelevant.
+ */
+export class SessionGate<T> {
+  private current?: T;
+  private waiters = new Set<(value: T | undefined) => void>();
+
+  open(value: T): void {
+    this.current = value;
+    for (const wake of [...this.waiters]) wake(value);
+  }
+  close(): void {
+    this.current = undefined;
+    for (const wake of [...this.waiters]) wake(undefined);
+  }
+  get value(): T | undefined { return this.current; }
+
+  /** The session, waiting up to `timeoutMs` for one to start. Undefined on timeout, close or abort. */
+  wait(signal: AbortSignal, timeoutMs: number): Promise<T | undefined> {
+    if (this.current !== undefined) return Promise.resolve(this.current);
+    if (signal.aborted) return Promise.resolve(undefined);
+    return new Promise(resolve => {
+      const finish = (value: T | undefined) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        this.waiters.delete(finish);
+        resolve(value);
+      };
+      const onAbort = () => finish(undefined);
+      const timer = setTimeout(() => finish(undefined), timeoutMs);
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.waiters.add(finish);
+    });
+  }
+}
+
 const providerId = (value: unknown) =>
   typeof value === "string" && value.trim() && value.length <= 100 && !/[\x00-\x1f\x7f-\x9f]/.test(value) ? value : undefined;
 

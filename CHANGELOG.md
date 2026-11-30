@@ -6,6 +6,7 @@
 
 - 查询协议 v1：其他扩展通过 Pi 事件总线发出 `pi-usage:v1:query`，取得与 `/usage all` 相同、已脱敏的余额与配额结果，可按 provider 筛选，可附带本会话按模型的用量。pi-router 用它为路由策略提供额度数据。见 `docs/INTEGRATION.md`。
 - `queryUsage` 的 `providers` 选项：把 `all` 查询限定到指定 provider。
+- 查询在 pi-usage 会话就绪前到达时最多等待 5 秒，而不是立即失败，使扩展的加载顺序不影响结果。
 - `modelscope` 适配器：魔搭 API-Inference 的可用魔粒与预扣魔粒，并按轻量、主流、旗舰三档估算可调用次数。
 
 ### 变更

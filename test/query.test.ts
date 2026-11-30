@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
 import { createEventBus } from "@earendil-works/pi-coding-agent";
-import { answerQueries, QUERY_CHANNEL, type QueryResponse } from "../src/query.ts";
+import { answerQueries, QUERY_CHANNEL, SessionGate, type QueryResponse } from "../src/query.ts";
 import { queryUsage } from "../src/service.ts";
 import type { Config } from "../src/config.ts";
 import type { Result } from "../src/types.ts";
@@ -64,5 +64,27 @@ describe("query protocol v1", () => {
 
   test("without pi-usage nobody answers", () => {
     assert.equal(ask(createEventBus(), {}), undefined);
+  });
+});
+
+describe("session gate", () => {
+  test("a query that arrives before the session starts waits for it", async () => {
+    const gate = new SessionGate<string>();
+    const waiting = gate.wait(AbortSignal.timeout(1000), 1000);
+    gate.open("ctx");
+    assert.equal(await waiting, "ctx");
+    assert.equal(await gate.wait(AbortSignal.timeout(1000), 1000), "ctx", "an open gate answers at once");
+  });
+
+  test("gives up on timeout, abort or shutdown", async () => {
+    const gate = new SessionGate<string>();
+    assert.equal(await gate.wait(AbortSignal.timeout(1000), 10), undefined);
+    const controller = new AbortController();
+    const aborted = gate.wait(controller.signal, 1000);
+    controller.abort();
+    assert.equal(await aborted, undefined);
+    const closing = gate.wait(AbortSignal.timeout(1000), 1000);
+    gate.close();
+    assert.equal(await closing, undefined);
   });
 });
