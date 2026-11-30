@@ -102,10 +102,14 @@ async function queryAccount(account: Account, config: Config, ctx: ExtensionCont
   }
 }
 
-/** Shared entry point. The footer limits the same ordered query to its first account. */
+/**
+ * Shared entry point. The footer limits the same ordered query to its first account.
+ * `providers` narrows an `all` query to those provider ids, for the query protocol.
+ */
 export async function queryUsage(config: Config, ctx: ExtensionContext, signal: AbortSignal,
-  { target, firstOnly, hints = NO_HINTS }: { target?: string; firstOnly?: boolean; hints?: Hints } = {}): Promise<Result[]> {
-  const selected = selectAccounts(config, ctx, target, hints);
+  { target, firstOnly, hints = NO_HINTS, providers }: { target?: string; firstOnly?: boolean; hints?: Hints; providers?: ReadonlySet<string> } = {}): Promise<Result[]> {
+  let selected = selectAccounts(config, ctx, target, hints);
+  if (providers && target === "all") selected = selected.filter(a => providers.has(a.provider));
   const accounts = firstOnly ? selected.slice(0, 1) : selected;
   const results: Result[] = new Array(accounts.length);
   let next = 0;

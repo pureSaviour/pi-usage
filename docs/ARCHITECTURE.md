@@ -12,6 +12,7 @@
 | `src/config.ts` | 读取并严格校验 `pi-usage.json`；未知字段直接报错 |
 | `src/auth.ts` | 把账户解析成 `QueryAuth`：Pi 认证、`tokenEnv`、Codex CLI 文件凭据 |
 | `src/integration.ts` | 提供方声明协议 v1：通过 Pi 事件总线向其他扩展收集 provider → 适配器映射 |
+| `src/query.ts` | 查询协议 v1：响应其他扩展的 `pi-usage:v1:query`，走与 `/usage all` 相同的查询路径 |
 | `src/providers.ts` | 内置适配器注册表 `BUILTINS` 和分发函数 `queryBuiltin` |
 | `src/codex.ts`、`src/volcengine.ts` | 体量较大的适配器单独成文件 |
 | `src/custom.ts` | 用户声明的自定义 HTTP JSON 查询 |

@@ -8,6 +8,7 @@ import { renderResults, safe, withoutParentheses } from "./render.ts";
 import { showDetails } from "./details.ts";
 import { UsageError } from "./types.ts";
 import { discoverHints } from "./integration.ts";
+import { answerQueries } from "./query.ts";
 
 const HELP = [
   "pi-usage",
@@ -38,13 +39,26 @@ export default function piUsage(pi: ExtensionAPI): void {
   // Asked fresh for every query: extensions may load, reload, or unload at any time.
   const hints = () => discoverHints(pi.events);
   const status = new UsageStatus(hints);
+  // Context of the live session, for queries other extensions send over the event bus.
+  let session: ExtensionContext | undefined;
+  answerQueries(pi.events, {
+    run(providers, signal) {
+      const ctx = session;
+      if (!ctx) return undefined;
+      const combined = AbortSignal.any([lifetime.signal, signal]);
+      return loadConfig().then(config => queryUsage(config, ctx, combined, { target: "all", hints: hints(), providers }));
+    },
+    session: () => session ? summarizeSessionUsage(session.sessionManager.getBranch()) : new Map(),
+  });
   pi.on("session_start", (_event, ctx) => {
     lifetime.abort();
     lifetime = new AbortController(); active = undefined;
+    session = ctx;
     status.stop(ctx);
   });
   pi.on("session_shutdown", (_event, ctx) => {
     lifetime.abort(); active = undefined;
+    session = undefined;
     status.stop(ctx);
   });
   // Start async queries without delaying model selection or agent event dispatch.

@@ -6,6 +6,7 @@ Account balances, subscription quotas, and per-model session costs for the [Pi c
 
 - 自动复用 Pi 认证，也支持多个账户、独立环境变量凭据和声明式 HTTP JSON 查询。
 - 与注册 provider 的扩展解耦联动：扩展可通过 [集成接口](docs/INTEGRATION.md) 声明其 provider 使用哪个内置适配器，例如 pi-more-modelist 的火山方舟。
+- 为其他扩展提供查询接口：例如 pi-router 通过事件总线获取额度数据来选择模型，双方互不 import。
 - 明确区分货币余额、API key 预算、订阅配额和会话估算费用。
 - 按需、事件驱动查询，不调用模型、不轮询、不把结果写入会话或模型上下文。
 - 每个账户有总超时，最多 4 路并发；不展示原始响应和可能含密钥的异常。
@@ -230,11 +231,11 @@ Google/Gemini、Bedrock、Vertex、Azure 及其他未内置的服务会明确显
 - 自定义配置是敏感授权边界：usePiAuth、tokenEnv、环境变量模板会把凭据交给配置的目标地址，只能使用可信地址和配置文件。
 - 不显示原始响应、HTTP 错误正文或认证/网络原始异常。外部显示文本会过滤终端控制字符。
 - 结果不通过 `sendMessage` 或 `appendEntry` 持久化；终端录屏、RPC 客户端和 stderr 重定向仍可能留存显示内容。
-- 会话用量仅在显式详细查询时读取；不额外收集提示、回复或工具内容。关闭会话或卸载时取消查询并关闭详情面板。
+- 会话用量仅在显式详细查询或其他扩展通过查询接口请求时读取；不额外收集提示、回复或工具内容。关闭会话或卸载时取消查询并关闭详情面板。
 
 ## 扩展集成
 
-注册 provider 的扩展可以响应 `pi-usage:v1:discover` 事件，声明 provider 与内置适配器的对应关系；凭据仍通过 Pi 的认证接口读取，`env` 中可携带适配器需要的额外凭据。协议、校验规则和凭据约定见 [docs/INTEGRATION.md](docs/INTEGRATION.md)，模块与数据流见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+注册 provider 的扩展可以响应 `pi-usage:v1:discover` 事件，声明 provider 与内置适配器的对应关系；凭据仍通过 Pi 的认证接口读取，`env` 中可携带适配器需要的额外凭据。需要额度数据的扩展（如 pi-router）可以发出 `pi-usage:v1:query` 请求，得到与 `/usage all` 相同、已脱敏的查询结果。协议、校验规则和凭据约定见 [docs/INTEGRATION.md](docs/INTEGRATION.md)，模块与数据流见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 开发与发布
 

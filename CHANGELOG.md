@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+### 新增
+
+- 查询协议 v1：其他扩展通过 Pi 事件总线发出 `pi-usage:v1:query`，取得与 `/usage all` 相同、已脱敏的余额与配额结果，可按 provider 筛选，可附带本会话按模型的用量。pi-router 用它为路由策略提供额度数据。见 `docs/INTEGRATION.md`。
+- `queryUsage` 的 `providers` 选项：把 `all` 查询限定到指定 provider。
+
 ## 0.3.0
 
 ### 新增

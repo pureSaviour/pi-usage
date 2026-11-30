@@ -1,6 +1,9 @@
 # pi-usage 扩展集成接口
 
-其他 Pi 扩展可以通过本接口告诉 pi-usage：“我注册的某个 provider 应该用哪个内置适配器查询余额”。双方不互相 import，也不要求加载顺序；任一方未安装时，另一方照常工作。
+pi-usage 通过 Pi 的共享事件总线提供两个接口，双方不互相 import，也不要求加载顺序；任一方未安装时，另一方照常工作：
+
+- **声明协议** `pi-usage:v1:discover`：注册 provider 的扩展告诉 pi-usage，“我的某个 provider 应该用哪个内置适配器查询余额”；
+- **查询协议** `pi-usage:v1:query`：需要额度数据的扩展（例如 pi-router）向 pi-usage 请求查询结果，见 [查询协议](#查询协议)。
 
 当前版本：**v1**。
 
@@ -78,8 +81,38 @@ export default function (pi: ExtensionAPI) {
 
 provider 扩展应把这些值保存在 Pi 凭据的 `env` 中，即 `/login` 返回 `{ type: "api_key", key, env }`，并在 `resolve()` 的结果中原样返回。这样凭据只存放在 Pi 的 `auth.json` 中，pi-usage 不读取其他扩展的文件。
 
+## 查询协议
+
+其他扩展可以向 pi-usage 请求余额与配额，用于自己的决策或展示。查询与 `/usage all` 走同一路径：同样的账户选择、适配器、超时和脱敏错误信息。
+
+```ts
+let answer: Promise<QueryResponse> | undefined;
+pi.events.emit("pi-usage:v1:query", {
+  version: 1,
+  providers: ["volcengine-coding", "openai-codex"], // 可选；省略或为空时查询 /usage all 的全部账户
+  includeSession: true,                               // 可选；附带本会话按模型的用量
+  signal,                                             // 可选；取消查询
+  respond(result) { answer = result; },               // pi-usage 在 emit 期间同步调用，最多一次
+});
+if (!answer) { /* 未安装 pi-usage 0.4.0+ */ }
+const { results } = await answer;
+
+interface QueryResponse {
+  readonly version: 1;
+  readonly results: readonly Result[]; // 与 /usage 相同的 Result：provider、status、snapshot.metrics、message、checkedAt、sessionUsage?
+}
+```
+
+要点：
+
+- **同步回应、异步结果**：`respond` 在 `emit` 返回前被调用，参数是一个 Promise；没有被调用即表示 pi-usage 未安装或版本过旧。
+- **会话外拒绝**：pi-usage 没有活动会话时（例如关闭中），Promise 会被拒绝。
+- **只读、已脱敏**：结果是冻结的副本，只含公开字段；错误信息与 `/usage` 一致，不含 URL、响应正文或凭据。
+- **不缓存、不推送**：每次请求都会真实查询，调用方应自行节流。pi-router 默认最短 5 分钟一次。
+- `providers` 中含控制字符或超过 100 字符的 ID 会被忽略。
+
 ## 兼容性
 
 - 新增适配器或可选字段不提升版本号；扩展应通过 `adapters` 做功能检测。
-- 不兼容的变化会改用新频道 `pi-usage:v2:discover`，v1 至少保留一个次版本周期。
-- 已知实现：pi-more-modelist（npm 包 `pi-more-modelist`）为它注册的火山方舟 provider 发出声明。
+- 不兼容的变化会改用新频道 `pi-usage:v2:discover` / `pi-usage:v2:query`，v1 至少保留一个次版本周期。
+- 已知实现：pi-more-modelist（npm 包 `pi-more-modelist`）为它注册的火山方舟 provider 发出声明；pi-router 通过查询协议获取额度数据。
