@@ -115,4 +115,4 @@ interface QueryResponse {
 
 - 新增适配器或可选字段不提升版本号；扩展应通过 `adapters` 做功能检测。
 - 不兼容的变化会改用新频道 `pi-usage:v2:discover` / `pi-usage:v2:query`，v1 至少保留一个次版本周期。
-- 已知实现：pi-more-modelist（npm 包 `pi-more-modelist`）为它注册的火山方舟 provider 发出声明；pi-router 通过查询协议获取额度数据。
+- 已知实现：pi-more-modelist（npm 包 `pi-more-modelist`）为它注册的火山方舟、硅基流动、魔搭 provider 发出声明；pi-router 通过查询协议获取额度数据。

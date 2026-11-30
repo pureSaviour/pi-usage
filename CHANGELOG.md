@@ -6,6 +6,12 @@
 
 - 查询协议 v1：其他扩展通过 Pi 事件总线发出 `pi-usage:v1:query`，取得与 `/usage all` 相同、已脱敏的余额与配额结果，可按 provider 筛选，可附带本会话按模型的用量。pi-router 用它为路由策略提供额度数据。见 `docs/INTEGRATION.md`。
 - `queryUsage` 的 `providers` 选项：把 `all` 查询限定到指定 provider。
+- `modelscope` 适配器：魔搭 API-Inference 的可用魔粒与预扣魔粒，并按轻量、主流、旗舰三档估算可调用次数。
+
+### 变更
+
+- `siliconflow` 适配器识别官方停用的 `/v1/user/info`（HTTP 410 / `20092`），显示“不支持”并提示到控制台查看，不再报接口错误；无效 key 单独提示。
+- `siliconflow` 显示名改为“硅基流动 SiliconFlow”。
 
 ## 0.3.0
 

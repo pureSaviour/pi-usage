@@ -1,6 +1,7 @@
 import type { QueryAuth } from "./auth.ts";
 import { queryCodexUsage } from "./codex.ts";
 import { requestJson } from "./http.ts";
+import { queryModelScope, querySiliconFlow } from "./relays.ts";
 import { queryVolcAgentPlan, queryVolcArk, queryVolcCodingPlan } from "./volcengine.ts";
 import { array, compact, numeric, object, quota, text, timestamp, UsageError, type Metric, type Snapshot } from "./types.ts";
 
@@ -19,7 +20,8 @@ export const BUILTINS: Record<string, { name: string; experimental?: boolean }> 
   minimax: { name: "MiniMax Coding Plan", experimental: true },
   "minimax-cn": { name: "MiniMax 中国 Coding Plan", experimental: true },
   "vercel-ai-gateway": { name: "Vercel AI Gateway" },
-  siliconflow: { name: "SiliconFlow" },
+  siliconflow: { name: "硅基流动 SiliconFlow" },
+  modelscope: { name: "魔搭 ModelScope" },
   "volcengine-ark": { name: "火山方舟" },
   "volcengine-coding": { name: "火山方舟 Coding Plan", experimental: true },
   "volcengine-agent": { name: "火山方舟 Agent Plan", experimental: true },
@@ -184,13 +186,9 @@ export async function queryBuiltin(adapter: string, auth: QueryAuth, signal: Abo
       snapshot = { metrics: compact([balance("可用余额", data.balance, "USD")]) };
       break;
     }
-    case "siliconflow": {
-      const response = await get("https://api.siliconflow.cn/v1/user/info");
-      if (response.code !== undefined && response.code !== 20000 && response.code !== 0) throw new UsageError("error", "SiliconFlow 返回业务失败状态。");
-      const data = object(response.data);
-      snapshot = { metrics: compact([balance("账户总余额", data.totalBalance, "CNY"), balance("充值余额", data.chargeBalance, "CNY"), balance("赠送余额", data.balance, "CNY")]) };
-      break;
-    }
+    // Multi-vendor hosting platforms; the inference key is the query credential.
+    case "siliconflow": return querySiliconFlow(auth, signal);
+    case "modelscope": return queryModelScope(auth, signal);
     // AccessKey-signed control-plane queries; the Ark API key is not used.
     case "volcengine-ark": return queryVolcArk(auth, signal);
     case "volcengine-coding": return queryVolcCodingPlan(auth, signal);

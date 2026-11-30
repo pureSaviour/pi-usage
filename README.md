@@ -5,7 +5,7 @@ Account balances, subscription quotas, and per-model session costs for the [Pi c
 输入 `/usage` 开关简洁的底部余额状态栏；用 `/usage query` 在可滚动面板中查看账户详情和分模型会话用量。
 
 - 自动复用 Pi 认证，也支持多个账户、独立环境变量凭据和声明式 HTTP JSON 查询。
-- 与注册 provider 的扩展解耦联动：扩展可通过 [集成接口](docs/INTEGRATION.md) 声明其 provider 使用哪个内置适配器，例如 pi-more-modelist 的火山方舟。
+- 与注册 provider 的扩展解耦联动：扩展可通过 [集成接口](docs/INTEGRATION.md) 声明其 provider 使用哪个内置适配器，例如 pi-more-modelist 的火山方舟、硅基流动和魔搭。
 - 为其他扩展提供查询接口：例如 pi-router 通过事件总线获取额度数据来选择模型，双方互不 import。
 - 明确区分货币余额、API key 预算、订阅配额和会话估算费用。
 - 按需、事件驱动查询，不调用模型、不轮询、不把结果写入会话或模型上下文。
@@ -102,7 +102,8 @@ DeepSeek · 余额 12.5 CNY
 | `zai`、`zai-coding-cn` | Coding Plan 窗口百分比和计数 | 国际区、中国区；实验性非公开接口，不猜测周期 |
 | `minimax`、`minimax-cn` | Coding Plan 当前窗口和周窗口 | 国际区、中国区 Coding Plan key；不代表 API 充值余额 |
 | `vercel-ai-gateway` | 网关可用余额 | AI Gateway key |
-| `siliconflow` | 总余额、充值、赠送 | 中国区 API key |
+| `siliconflow` | 总余额、充值、赠送 | 中国区 API key；官方已于 2026-08-14 停用该接口，目前提示到控制台查看 |
+| `modelscope` | 魔搭 API-Inference 可用魔粒，以及按模型档位估算的可调用次数 | ModelScope 访问令牌 |
 | `volcengine-ark` | 火山方舟按量付费：账户余额、每个模型的资源包剩余量与到期时间 | 火山引擎 AccessKey；推理 API Key 不能查询 |
 | `volcengine-coding` | 火山方舟 Coding Plan 5 小时、每周、每月窗口 | AccessKey；实验性，接口未在官方文档公开 |
 | `volcengine-agent` | 火山方舟个人版 Agent Plan 各窗口 AFP 用量 | AccessKey；实验性，团队版席位暂不支持 |
@@ -128,6 +129,13 @@ DeepSeek · 余额 12.5 CNY
 - 搭配 [pi-more-modelist](docs/INTEGRATION.md)：`/login` 火山方舟时可一并填写 AccessKey，pi-usage 从 Pi 凭据中读取，无需其他配置。
 - 单独使用：provider ID 为 `volcengine-ark`、`volcengine-coding`、`volcengine-agent` 时自动匹配；其他 provider 用 `"adapter": "volcengine-coding"` 等指定。AccessKey 从环境变量 `VOLCENGINE_ACCESS_KEY` / `VOLCENGINE_SECRET_KEY` 读取，也接受 `VOLC_ACCESSKEY` / `VOLC_SECRETKEY`。
 - 按量付费的免费推理额度与资源包按模型分别计算，`volcengine-ark` 把每个生效中的方舟资源包列为一行，显示剩余量、总量和到期时间。免费额度没有出现在资源包列表中时，请在方舟控制台“开通管理”页面查看。
+
+### 魔搭 ModelScope 与硅基流动
+
+这两个平台托管多家厂商的模型，余额都用推理时的同一个 key 查询，不需要额外凭据。搭配 pi-more-modelist 时 provider ID 为 `modelscope`、`siliconflow`，自动匹配。
+
+- **魔搭**：调用 [魔搭 OpenAPI](https://modelscope.cn/.well-known/openapi.json) 的 `GET /magicubes/balance`，显示可用魔粒和被进行中任务预扣的魔粒。API-Inference 按次扣魔粒，[官方](https://modelscope.cn/docs/model-service/API-Inference/limits) 分为轻量 0.5、主流 1、旗舰 2 魔粒/次三档；接口不提供每个模型属于哪一档，因此备注里按三档分别估算可调用次数，具体模型的档位见其模型页的“预计魔粒扣减”。
+- **硅基流动**：官方 [发布说明](https://docs.siliconflow.cn/cn/release-notes/overview) 称 `/v1/user/info` 已于 2026-08-14 停止服务，替代接口尚未上线。适配器仍会请求它：接口恢复或仍有返回时照常显示余额，返回停用信息（HTTP 410 / `20092`）时显示“不支持”并提示到控制台“余额充值”页查看。
 - Coding Plan 与 Agent Plan 分别查询各自接口，同一账号同时订阅两者时不会互相串用。
 - 签名实现已用火山引擎 SDK 生成的签名向量验证；未使用真实账户验证返回字段，请与控制台核对。
 
