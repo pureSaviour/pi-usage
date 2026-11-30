@@ -5,7 +5,8 @@ Account balances, subscription quotas, and per-model session costs for the [Pi c
 输入 `/usage` 开关简洁的底部余额状态栏；用 `/usage query` 在可滚动面板中查看账户详情和分模型会话用量。
 
 - 自动复用 Pi 认证，也支持多个账户、独立环境变量凭据和声明式 HTTP JSON 查询。
-- 与注册 provider 的扩展解耦联动：扩展可通过 [集成接口](docs/INTEGRATION.md) 声明其 provider 使用哪个内置适配器，例如 pi-more-modelist 的火山方舟。
+- 与注册 provider 的扩展解耦联动：扩展可通过 [集成接口](docs/INTEGRATION.md) 声明其 provider 使用哪个内置适配器，例如 pi-more-modelist 的火山方舟、硅基流动和魔搭。
+- 为其他扩展提供查询接口：例如 pi-router 通过事件总线获取额度数据来选择模型，双方互不 import。
 - 明确区分货币余额、API key 预算、订阅配额和会话估算费用。
 - 按需、事件驱动查询，不调用模型、不轮询、不把结果写入会话或模型上下文。
 - 每个账户有总超时，最多 4 路并发；不展示原始响应和可能含密钥的异常。
@@ -47,7 +48,7 @@ npm 包名为 **[`pi-usage-balances`](https://www.npmjs.com/package/pi-usage-bal
 | `/usage` | 开关当前会话的底部状态栏，默认关闭 |
 | `/usage on`、`/usage off` | 显式开启、关闭 |
 | `/usage refresh` | 立即刷新已开启的状态栏 |
-| `/usage query` | 查询当前模型对应账户的详情，与状态栏使用同一查询来源 |
+| `/usage query` | 查询当前模型对应账户的详情，与状态栏使用同一查询来源；选中路由虚拟模型时查询实际路由到的模型 |
 | `/usage all` | 查询全部发现的账户 |
 | `/usage <账户ID或提供商ID>` | 查询指定账户或提供商 |
 | `/usage list` | 列出账户和内置适配器，不查询网络 |
@@ -67,6 +68,19 @@ DeepSeek · 余额 12.5 CNY
 开启、切换模型时立即查询；模型回复完全结束后，距上次尝试至少 60 秒才刷新。空闲时不轮询。关闭、切换模型或退出会话会取消相应请求，迟到结果不会覆盖新状态。
 
 状态栏和 `/usage query` 使用相同的账户选择规则。若匹配多个账户，状态栏只查第一个，详情展示全部匹配账户。同一个查询账户无论从状态栏、详情、指定账户还是 `/usage all` 查询，都使用它配置的同一认证和适配器。
+
+### 跟随路由模型
+
+选中 pi-router 的 `router/auto` 这类路由虚拟模型时，状态栏、`/usage query` 和 `/usage list` 显示实际路由到的模型的账户：
+
+```text
+⇄ 火山方舟 Coding Plan · 剩余 88%
+```
+
+- `⇄` 表示这是路由到的账户；`/usage query` 和 `/usage list` 在开头注明当前路由的模型，以及它来自路由决策还是最近一次响应。
+- 路由换到另一个供应商时状态栏立即重新查询；还没有路由到任何模型时显示“等待路由到具体模型”，不发查询。
+- pi-usage 监听 pi-router 的路由通知 `pi-router:v1:routed`，没有通知时用当前分支最近一次成功回复的模型，双方互不 import。细节见 [集成接口](docs/INTEGRATION.md#跟随路由模型)。
+- `/usage <账户>` 和 `/usage all` 不受路由影响。
 
 当前使用 `openai` 的 ChatGPT OAuth 登录、没有显式 OpenAI 查询账户，且已配置 `openai-codex` 时，状态栏和 `/usage query` 都显示 Codex 额度，例如 `ChatGPT / Codex · 剩余 72%`。这不改变推理登录，也不代表新 ChatGPT Plan Usage 剩余量。OpenAI API key 登录、禁用配置或显式 OpenAI 查询账户不会自动改查 Codex；`/usage openai` 始终显式查询 OpenAI 账户或同名账户 ID。
 
@@ -101,7 +115,8 @@ DeepSeek · 余额 12.5 CNY
 | `zai`、`zai-coding-cn` | Coding Plan 窗口百分比和计数 | 国际区、中国区；实验性非公开接口，不猜测周期 |
 | `minimax`、`minimax-cn` | Coding Plan 当前窗口和周窗口 | 国际区、中国区 Coding Plan key；不代表 API 充值余额 |
 | `vercel-ai-gateway` | 网关可用余额 | AI Gateway key |
-| `siliconflow` | 总余额、充值、赠送 | 中国区 API key |
+| `siliconflow` | 总余额、充值、赠送 | 中国区 API key；官方已于 2026-08-14 停用该接口，目前提示到控制台查看 |
+| `modelscope` | 魔搭 API-Inference 可用魔粒，以及按模型档位估算的可调用次数 | ModelScope 访问令牌 |
 | `volcengine-ark` | 火山方舟按量付费：账户余额、每个模型的资源包剩余量与到期时间 | 火山引擎 AccessKey；推理 API Key 不能查询 |
 | `volcengine-coding` | 火山方舟 Coding Plan 5 小时、每周、每月窗口 | AccessKey；实验性，接口未在官方文档公开 |
 | `volcengine-agent` | 火山方舟个人版 Agent Plan 各窗口 AFP 用量 | AccessKey；实验性，团队版席位暂不支持 |
@@ -127,6 +142,13 @@ DeepSeek · 余额 12.5 CNY
 - 搭配 [pi-more-modelist](docs/INTEGRATION.md)：`/login` 火山方舟时可一并填写 AccessKey，pi-usage 从 Pi 凭据中读取，无需其他配置。
 - 单独使用：provider ID 为 `volcengine-ark`、`volcengine-coding`、`volcengine-agent` 时自动匹配；其他 provider 用 `"adapter": "volcengine-coding"` 等指定。AccessKey 从环境变量 `VOLCENGINE_ACCESS_KEY` / `VOLCENGINE_SECRET_KEY` 读取，也接受 `VOLC_ACCESSKEY` / `VOLC_SECRETKEY`。
 - 按量付费的免费推理额度与资源包按模型分别计算，`volcengine-ark` 把每个生效中的方舟资源包列为一行，显示剩余量、总量和到期时间。免费额度没有出现在资源包列表中时，请在方舟控制台“开通管理”页面查看。
+
+### 魔搭 ModelScope 与硅基流动
+
+这两个平台托管多家厂商的模型，余额都用推理时的同一个 key 查询，不需要额外凭据。搭配 pi-more-modelist 时 provider ID 为 `modelscope`、`siliconflow`，自动匹配。
+
+- **魔搭**：调用 [魔搭 OpenAPI](https://modelscope.cn/.well-known/openapi.json) 的 `GET /magicubes/balance`，显示可用魔粒和被进行中任务预扣的魔粒。API-Inference 按次扣魔粒，[官方](https://modelscope.cn/docs/model-service/API-Inference/limits) 分为轻量 0.5、主流 1、旗舰 2 魔粒/次三档；接口不提供每个模型属于哪一档，因此备注里按三档分别估算可调用次数，具体模型的档位见其模型页的“预计魔粒扣减”。
+- **硅基流动**：官方 [发布说明](https://docs.siliconflow.cn/cn/release-notes/overview) 称 `/v1/user/info` 已于 2026-08-14 停止服务，替代接口尚未上线。适配器仍会请求它：接口恢复或仍有返回时照常显示余额，返回停用信息（HTTP 410 / `20092`）时显示“不支持”并提示到控制台“余额充值”页查看。
 - Coding Plan 与 Agent Plan 分别查询各自接口，同一账号同时订阅两者时不会互相串用。
 - 签名实现已用火山引擎 SDK 生成的签名向量验证；未使用真实账户验证返回字段，请与控制台核对。
 
@@ -230,11 +252,11 @@ Google/Gemini、Bedrock、Vertex、Azure 及其他未内置的服务会明确显
 - 自定义配置是敏感授权边界：usePiAuth、tokenEnv、环境变量模板会把凭据交给配置的目标地址，只能使用可信地址和配置文件。
 - 不显示原始响应、HTTP 错误正文或认证/网络原始异常。外部显示文本会过滤终端控制字符。
 - 结果不通过 `sendMessage` 或 `appendEntry` 持久化；终端录屏、RPC 客户端和 stderr 重定向仍可能留存显示内容。
-- 会话用量仅在显式详细查询时读取；不额外收集提示、回复或工具内容。关闭会话或卸载时取消查询并关闭详情面板。
+- 会话用量仅在显式详细查询或其他扩展通过查询接口请求时读取；不额外收集提示、回复或工具内容。关闭会话或卸载时取消查询并关闭详情面板。
 
 ## 扩展集成
 
-注册 provider 的扩展可以响应 `pi-usage:v1:discover` 事件，声明 provider 与内置适配器的对应关系；凭据仍通过 Pi 的认证接口读取，`env` 中可携带适配器需要的额外凭据。协议、校验规则和凭据约定见 [docs/INTEGRATION.md](docs/INTEGRATION.md)，模块与数据流见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+注册 provider 的扩展可以响应 `pi-usage:v1:discover` 事件，声明 provider 与内置适配器的对应关系；凭据仍通过 Pi 的认证接口读取，`env` 中可携带适配器需要的额外凭据。需要额度数据的扩展（如 pi-router）可以发出 `pi-usage:v1:query` 请求，得到与 `/usage all` 相同、已脱敏的查询结果。协议、校验规则和凭据约定见 [docs/INTEGRATION.md](docs/INTEGRATION.md)，模块与数据流见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 开发与发布
 
