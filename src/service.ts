@@ -3,6 +3,7 @@ import { isApiAccount, readCodexCliAuth, resolveAuth } from "./auth.ts";
 import { BUILTINS, queryBuiltin, unsupported } from "./providers.ts";
 import { queryCustom } from "./custom.ts";
 import type { Hints } from "./integration.ts";
+import { isVirtual, type Route } from "./route.ts";
 import { UsageError, type Result } from "./types.ts";
 import type { Account, Config } from "./config.ts";
 
@@ -14,14 +15,19 @@ const NO_HINTS: Hints = new Map();
 export function accountsFor(config: Config, ctx: ExtensionContext, hints: Hints = NO_HINTS): Account[] {
   const configuredProviders = new Set(config.accounts.map(a => a.provider));
   const configuredIds = new Set(config.accounts.map(a => a.id));
+  const all = ctx.modelRegistry.getAll();
+  // A router's virtual model (e.g. router/auto) has no account of its own.
+  const physical = new Set(all.filter(m => !isVirtual(m)).map(m => m.provider));
+  const virtualOnly = new Set(all.filter(m => isVirtual(m) && !physical.has(m.provider)).map(m => m.provider));
   const providers = new Set([
-    ...ctx.modelRegistry.getAll().map(m => m.provider),
+    ...physical,
     ...ctx.modelRegistry.getRegisteredProviderIds(),
-    ...(ctx.model ? [ctx.model.provider] : []),
+    ...(ctx.model && !isVirtual(ctx.model) ? [ctx.model.provider] : []),
     CODEX, // A Codex login can exist without any Codex models in the catalog.
   ]);
   const automatic: Account[] = [];
   for (const provider of providers) {
+    if (virtualOnly.has(provider)) continue;
     if (configuredProviders.has(provider) || config.disabledProviders.includes(provider) || configuredIds.has(provider)) continue;
     if (!ctx.modelRegistry.getProviderAuthStatus(provider).configured) continue;
     const hint = hints.get(provider);
@@ -41,8 +47,13 @@ function matchAccounts(accounts: Account[], provider: string, byAccountId = fals
   return exact ? [exact] : accounts.filter(a => a.provider === provider);
 }
 
-function selectAccounts(config: Config, ctx: ExtensionContext, target: string | undefined, hints: Hints): Account[] {
-  const model = ctx.model;
+/**
+ * Without a target, the current account is the selected model's; under a
+ * router, the routed physical model's. A virtual model with no known route has none.
+ */
+function selectAccounts(config: Config, ctx: ExtensionContext, target: string | undefined, hints: Hints, route: Route | undefined): Account[] {
+  const model = target ? ctx.model : route?.model ?? ctx.model;
+  if (!target && isVirtual(model)) return [];
   const provider = target || model?.provider;
   if (!provider) return [];
   const accounts = accountsFor(config, ctx, hints);
@@ -105,10 +116,11 @@ async function queryAccount(account: Account, config: Config, ctx: ExtensionCont
 /**
  * Shared entry point. The footer limits the same ordered query to its first account.
  * `providers` narrows an `all` query to those provider ids, for the query protocol.
+ * `route` is the routed physical model when the selected model is virtual (src/route.ts).
  */
 export async function queryUsage(config: Config, ctx: ExtensionContext, signal: AbortSignal,
-  { target, firstOnly, hints = NO_HINTS, providers }: { target?: string; firstOnly?: boolean; hints?: Hints; providers?: ReadonlySet<string> } = {}): Promise<Result[]> {
-  let selected = selectAccounts(config, ctx, target, hints);
+  { target, firstOnly, hints = NO_HINTS, providers, route }: { target?: string; firstOnly?: boolean; hints?: Hints; providers?: ReadonlySet<string>; route?: Route } = {}): Promise<Result[]> {
+  let selected = selectAccounts(config, ctx, target, hints, route);
   if (providers && target === "all") selected = selected.filter(a => providers.has(a.provider));
   const accounts = firstOnly ? selected.slice(0, 1) : selected;
   const results: Result[] = new Array(accounts.length);

@@ -8,6 +8,7 @@
 - `queryUsage` 的 `providers` 选项：把 `all` 查询限定到指定 provider。
 - 查询在 pi-usage 会话就绪前到达时最多等待 5 秒，而不是立即失败，使扩展的加载顺序不影响结果。
 - `modelscope` 适配器：魔搭 API-Inference 的可用魔粒与预扣魔粒，并按轻量、主流、旗舰三档估算可调用次数。
+- 跟随路由模型：选中 pi-router 等路由虚拟模型时，状态栏（以 `⇄` 开头）、`/usage query` 和 `/usage list` 显示实际路由到的模型的账户。路由来自 `pi-router:v1:routed` 通知，没有通知时取分支最近一次成功回复；换到其他供应商时状态栏立即刷新。路由扩展只有虚拟模型的 provider 不再被列为账户。
 
 ### 变更
 

@@ -1,9 +1,10 @@
 # pi-usage 扩展集成接口
 
-pi-usage 通过 Pi 的共享事件总线提供两个接口，双方不互相 import，也不要求加载顺序；任一方未安装时，另一方照常工作：
+pi-usage 通过 Pi 的共享事件总线提供两个接口，并观察一种路由通知。双方不互相 import，也不要求加载顺序；任一方未安装时，另一方照常工作：
 
 - **声明协议** `pi-usage:v1:discover`：注册 provider 的扩展告诉 pi-usage，“我的某个 provider 应该用哪个内置适配器查询余额”；
-- **查询协议** `pi-usage:v1:query`：需要额度数据的扩展（例如 pi-router）向 pi-usage 请求查询结果，见 [查询协议](#查询协议)。
+- **查询协议** `pi-usage:v1:query`：需要额度数据的扩展（例如 pi-router）向 pi-usage 请求查询结果，见 [查询协议](#查询协议)；
+- **跟随路由**：选中路由用的虚拟模型时，pi-usage 显示实际路由到的模型的额度，见 [跟随路由模型](#跟随路由模型)。
 
 当前版本：**v1**。
 
@@ -110,6 +111,31 @@ interface QueryResponse {
 - **只读、已脱敏**：结果是冻结的副本，只含公开字段；错误信息与 `/usage` 一致，不含 URL、响应正文或凭据。
 - **不缓存、不推送**：每次请求都会真实查询，调用方应自行节流。pi-router 默认最短 5 分钟一次。
 - `providers` 中含控制字符或超过 100 字符的 ID 会被忽略。
+
+## 跟随路由模型
+
+pi-router 这类路由扩展注册一个 Pi 虚拟模型（例如 `router/auto`，`api` 为 `pi-virtual`），每次请求再路由到一个实际模型。虚拟模型本身没有账户，所以选中它时，状态栏、`/usage query` 和 `/usage list` 改为显示**实际路由到的模型**所属的账户。状态栏以 `⇄` 开头标明这一点。
+
+pi-usage 按以下顺序确定实际模型，不 import 任何路由扩展：
+
+1. **路由通知** `pi-router:v1:routed`：pi-router 每次路由决策后发出，pi-usage 记住最新一条的 `model`（`provider/id`，与 Pi 模型目录中的模型对应）。格式见 pi-router 的 `docs/INTEGRATION.md`：
+
+   ```ts
+   { version: 1, at: number, reason: string, model: "provider/id", from?: string, why: string, strategy: readonly string[] }
+   ```
+
+   pi-usage 只读取 `version` 和 `model`。`model` 在目录中找不到、含控制字符或不是 `provider/id` 形式时忽略。
+2. **最近一次响应**：没有可用的通知时（刚启动、`/reload`、切换分支后），取当前分支最后一条成功的、来自实际模型的助手回复。这一步不依赖任何路由扩展，其他实现了虚拟模型的路由扩展也适用。
+
+规则：
+
+- 只在当前选中的模型是虚拟模型时生效；选中普通模型时完全忽略路由通知。
+- 新会话、切换分支和会话结束时，忘记之前的通知。
+- 路由换到另一个供应商时，状态栏立即重新查询；同一供应商内换模型属于同一账户，按原有的最短 60 秒间隔刷新。
+- 虚拟模型还没有路由到任何实际模型时，状态栏显示“等待路由到具体模型”，`/usage query` 提示先发送一次请求，不发出查询。
+- 指定账户的 `/usage <账户>`、`/usage all` 和查询协议都不受路由影响；路由扩展自己的 provider（只有虚拟模型的 provider）不会被当作账户。
+
+其他路由扩展若想让 pi-usage 立即跟随，可以在路由决策后发出同样格式的 `pi-router:v1:routed`；不发出时，pi-usage 也会在第一次回复后通过第 2 条跟上。
 
 ## 兼容性
 

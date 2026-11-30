@@ -48,7 +48,7 @@ npm 包名为 **[`pi-usage-balances`](https://www.npmjs.com/package/pi-usage-bal
 | `/usage` | 开关当前会话的底部状态栏，默认关闭 |
 | `/usage on`、`/usage off` | 显式开启、关闭 |
 | `/usage refresh` | 立即刷新已开启的状态栏 |
-| `/usage query` | 查询当前模型对应账户的详情，与状态栏使用同一查询来源 |
+| `/usage query` | 查询当前模型对应账户的详情，与状态栏使用同一查询来源；选中路由虚拟模型时查询实际路由到的模型 |
 | `/usage all` | 查询全部发现的账户 |
 | `/usage <账户ID或提供商ID>` | 查询指定账户或提供商 |
 | `/usage list` | 列出账户和内置适配器，不查询网络 |
@@ -68,6 +68,19 @@ DeepSeek · 余额 12.5 CNY
 开启、切换模型时立即查询；模型回复完全结束后，距上次尝试至少 60 秒才刷新。空闲时不轮询。关闭、切换模型或退出会话会取消相应请求，迟到结果不会覆盖新状态。
 
 状态栏和 `/usage query` 使用相同的账户选择规则。若匹配多个账户，状态栏只查第一个，详情展示全部匹配账户。同一个查询账户无论从状态栏、详情、指定账户还是 `/usage all` 查询，都使用它配置的同一认证和适配器。
+
+### 跟随路由模型
+
+选中 pi-router 的 `router/auto` 这类路由虚拟模型时，状态栏、`/usage query` 和 `/usage list` 显示实际路由到的模型的账户：
+
+```text
+⇄ 火山方舟 Coding Plan · 剩余 88%
+```
+
+- `⇄` 表示这是路由到的账户；`/usage query` 和 `/usage list` 在开头注明当前路由的模型，以及它来自路由决策还是最近一次响应。
+- 路由换到另一个供应商时状态栏立即重新查询；还没有路由到任何模型时显示“等待路由到具体模型”，不发查询。
+- pi-usage 监听 pi-router 的路由通知 `pi-router:v1:routed`，没有通知时用当前分支最近一次成功回复的模型，双方互不 import。细节见 [集成接口](docs/INTEGRATION.md#跟随路由模型)。
+- `/usage <账户>` 和 `/usage all` 不受路由影响。
 
 当前使用 `openai` 的 ChatGPT OAuth 登录、没有显式 OpenAI 查询账户，且已配置 `openai-codex` 时，状态栏和 `/usage query` 都显示 Codex 额度，例如 `ChatGPT / Codex · 剩余 72%`。这不改变推理登录，也不代表新 ChatGPT Plan Usage 剩余量。OpenAI API key 登录、禁用配置或显式 OpenAI 查询账户不会自动改查 Codex；`/usage openai` 始终显式查询 OpenAI 账户或同名账户 ID。
 
