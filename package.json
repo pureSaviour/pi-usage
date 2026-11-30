@@ -1,6 +1,6 @@
 {
   "name": "pi-usage-balances",
-  "version": "0.2.0-beta.1",
+  "version": "0.3.0",
   "description": "On-demand account balances and subscription quotas for Pi",
   "type": "module",
   "repository": {
@@ -21,12 +21,16 @@
     "pi",
     "usage",
     "balance",
-    "quota"
+    "quota",
+    "volcengine",
+    "ark"
   ],
   "files": [
     "src",
+    "docs",
     "README.md",
     "GLOSSARY.md",
+    "CHANGELOG.md",
     "examples",
     "LICENSE"
   ],
@@ -39,7 +43,8 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "node --test test/"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

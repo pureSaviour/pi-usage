@@ -5,6 +5,7 @@ Account balances, subscription quotas, and per-model session costs for the [Pi c
 输入 `/usage` 开关简洁的底部余额状态栏；用 `/usage query` 在可滚动面板中查看账户详情和分模型会话用量。
 
 - 自动复用 Pi 认证，也支持多个账户、独立环境变量凭据和声明式 HTTP JSON 查询。
+- 与注册 provider 的扩展解耦联动：扩展可通过 [集成接口](docs/INTEGRATION.md) 声明其 provider 使用哪个内置适配器，例如 pi-more-modelist 的火山方舟。
 - 明确区分货币余额、API key 预算、订阅配额和会话估算费用。
 - 按需、事件驱动查询，不调用模型、不轮询、不把结果写入会话或模型上下文。
 - 每个账户有总超时，最多 4 路并发；不展示原始响应和可能含密钥的异常。
@@ -27,10 +28,10 @@ pi install npm:pi-usage-balances
 pi install git:github.com/pureSaviour/pi-usage
 ```
 
-测试版可指定 GitHub 标签安装：
+可指定 GitHub 标签安装固定版本：
 
 ```bash
-pi install git:github.com/pureSaviour/pi-usage@v0.2.0-beta.1
+pi install git:github.com/pureSaviour/pi-usage@v0.3.0
 ```
 
 测试版发布到 npm 时使用 `beta` 标签，不替换 `latest`。选择一种安装来源，然后重启 Pi 或执行 `/reload`；不要同时启用多个注册 `/usage` 的扩展。
@@ -101,6 +102,9 @@ DeepSeek · 余额 12.5 CNY
 | `minimax`、`minimax-cn` | Coding Plan 当前窗口和周窗口 | 国际区、中国区 Coding Plan key；不代表 API 充值余额 |
 | `vercel-ai-gateway` | 网关可用余额 | AI Gateway key |
 | `siliconflow` | 总余额、充值、赠送 | 中国区 API key |
+| `volcengine-ark` | 火山方舟按量付费：账户余额、每个模型的资源包剩余量与到期时间 | 火山引擎 AccessKey；推理 API Key 不能查询 |
+| `volcengine-coding` | 火山方舟 Coding Plan 5 小时、每周、每月窗口 | AccessKey；实验性，接口未在官方文档公开 |
+| `volcengine-agent` | 火山方舟个人版 Agent Plan 各窗口 AFP 用量 | AccessKey；实验性，团队版席位暂不支持 |
 
 ### 直查 Codex 订阅额度
 
@@ -115,6 +119,16 @@ DeepSeek · 余额 12.5 CNY
   ```
 
   只读 `$CODEX_HOME/auth.json` 或 `~/.codex/auth.json`；不支持钥匙串，不使用或轮换 refresh token。过期后请在 Codex CLI 刷新登录。不会自动从 Pi 切换到 CLI；如要同时保留两个查询来源，再显式添加一个未设置 `authSource` 的 `openai-codex` 账户。
+
+### 火山方舟
+
+火山方舟的余额和套餐用量属于火山引擎管控面，只能用 AccessKey（AK/SK）签名查询，推理用的 API Key 会被拒绝。建议在火山引擎访问控制中创建子用户，只授予 `ArkReadOnlyAccess` 和 `BillingCenterReadOnlyAccess`，再为它创建 AccessKey。
+
+- 搭配 [pi-more-modelist](docs/INTEGRATION.md)：`/login` 火山方舟时可一并填写 AccessKey，pi-usage 从 Pi 凭据中读取，无需其他配置。
+- 单独使用：provider ID 为 `volcengine-ark`、`volcengine-coding`、`volcengine-agent` 时自动匹配；其他 provider 用 `"adapter": "volcengine-coding"` 等指定。AccessKey 从环境变量 `VOLCENGINE_ACCESS_KEY` / `VOLCENGINE_SECRET_KEY` 读取，也接受 `VOLC_ACCESSKEY` / `VOLC_SECRETKEY`。
+- 按量付费的免费推理额度与资源包按模型分别计算，`volcengine-ark` 把每个生效中的方舟资源包列为一行，显示剩余量、总量和到期时间。免费额度没有出现在资源包列表中时，请在方舟控制台“开通管理”页面查看。
+- Coding Plan 与 Agent Plan 分别查询各自接口，同一账号同时订阅两者时不会互相串用。
+- 签名实现已用火山引擎 SDK 生成的签名向量验证；未使用真实账户验证返回字段，请与控制台核对。
 
 Google/Gemini、Bedrock、Vertex、Azure 及其他未内置的服务会明确显示不支持。推理凭据不等于组织级账单权限，可用自定义 HTTP 查询接入确有权限的数据源。
 
@@ -218,15 +232,20 @@ Google/Gemini、Bedrock、Vertex、Azure 及其他未内置的服务会明确显
 - 结果不通过 `sendMessage` 或 `appendEntry` 持久化；终端录屏、RPC 客户端和 stderr 重定向仍可能留存显示内容。
 - 会话用量仅在显式详细查询时读取；不额外收集提示、回复或工具内容。关闭会话或卸载时取消查询并关闭详情面板。
 
+## 扩展集成
+
+注册 provider 的扩展可以响应 `pi-usage:v1:discover` 事件，声明 provider 与内置适配器的对应关系；凭据仍通过 Pi 的认证接口读取，`env` 中可携带适配器需要的额外凭据。协议、校验规则和凭据约定见 [docs/INTEGRATION.md](docs/INTEGRATION.md)，模块与数据流见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
 ## 开发与发布
 
 ```bash
 npm ci --ignore-scripts
 npm run check
+npm test
 npm pack --dry-run
 ```
 
-仓库不包含真实凭据、生成产物或临时模拟测试文件。运行时没有额外 dependencies；Pi 提供的模块通过 peerDependencies 声明。
+`npm test` 使用 Node 内置测试运行器，替换 fetch 后离线运行，不读取真实凭据。仓库不包含真实凭据或生成产物。运行时没有额外 dependencies；Pi 提供的模块通过 peerDependencies 声明。
 
 Pi 官网 [Package Catalog](https://pi.dev/packages) 从 npm 发现带 `pi-package` 关键词的包。清单已配置该关键词、仓库地址和公开发布设置；npm 发布后仍需等待官网索引，**不代表获得官网人工推荐或置顶**。
 
@@ -243,6 +262,8 @@ npm publish --access public
 
 - [Pi 扩展文档](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md) · [包分发文档](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/packages.md)
 - [OpenAI 用量查看](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions#tracking-usage) · [令牌受众与 scope](https://developers.openai.com/siwc/token-sharing-open-source/token-reference)
+- 火山引擎 [QueryBalanceAcct](https://docs.volcengine.com/docs/billing-center/query-balance-acct-query-user-account-balance-information?lang=zh) · [ListResourcePackages](https://docs.volcengine.com/docs/billing-center/list-resource-packages-query-list-of-effect-packages?lang=zh) · 方舟 [GetAFPUsage](https://docs.volcengine.com/docs/ark/get-afp-usage-api?lang=zh) · [免费推理额度](https://docs.volcengine.com/docs/ark/free-inference-quota?lang=zh) · [Base URL 与鉴权](https://docs.volcengine.com/docs/ark/base-url-and-authentication?lang=zh)
+- [magpie](https://github.com/yetone/magpie) 与 [cc-switch](https://github.com/farion1231/cc-switch)：参考火山方舟 Coding Plan / Agent Plan 的查询方式与签名测试向量，本项目独立实现。
 - [DeepSeek 余额接口](https://api-docs.deepseek.com/api/get-user-balance) · [Moonshot 余额接口](https://platform.moonshot.ai/docs/api/balance)
 - [OpenRouter key 接口](https://openrouter.ai/docs/api-reference/api-keys/get-current-key) · [Vercel AI Gateway](https://ai-sdk.dev/providers/ai-sdk-providers/ai-gateway)
 - [pi-codex-usage](https://github.com/inouemoby/pi-codex-usage)：参考 Codex 端点和附加窗口结构；Pi 凭据刷新仍交由 Pi 管理。

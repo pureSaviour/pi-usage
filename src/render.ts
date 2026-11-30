@@ -48,6 +48,7 @@ function metricLine(m: Metric): string {
     } else if (m.used !== undefined) parts.push(`已用 ${number(m.used)}${m.unit ? " " + safe(m.unit) : ""}`);
   }
   if (m.resetAt) parts.push(`重置 ${new Date(m.resetAt).toLocaleString()}`);
+  if (m.expiresAt) parts.push(`到期 ${new Date(m.expiresAt).toLocaleString()}`);
   return `  ${safe(m.label)}：${parts.join(" · ")}`;
 }
 

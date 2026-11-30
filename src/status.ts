@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { loadConfig } from "./config.ts";
 import { queryUsage } from "./service.ts";
 import { renderFooter } from "./render.ts";
+import type { Hints } from "./integration.ts";
 
 const STATUS_KEY = "pi-usage";
 const MIN_REFRESH_MS = 60_000;
@@ -12,6 +13,9 @@ export class UsageStatus {
   private pending?: AbortController;
   private lastAttempt = 0;
   private modelKey = "";
+  private readonly discover: () => Hints;
+
+  constructor(discover: () => Hints = () => new Map()) { this.discover = discover; }
 
   stop(ctx: ExtensionContext): void {
     this.enabled = false;
@@ -48,7 +52,7 @@ export class UsageStatus {
       if (!model) return;
       const config = await loadConfig();
       if (!current()) return;
-      const [result] = await queryUsage(config, ctx, controller.signal, { firstOnly: true });
+      const [result] = await queryUsage(config, ctx, controller.signal, { firstOnly: true, hints: this.discover() });
       show(result ? renderFooter(result) : "查询账户已禁用或未配置");
     } catch {
       // Raw exceptions may contain credentials. Details remain in the explicit query command.

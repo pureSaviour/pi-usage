@@ -7,6 +7,8 @@ export interface Metric {
   usedPercent?: number;
   unit?: string;
   resetAt?: string;
+  /** When the quota itself stops being usable, e.g. a resource package's expiry. Not a reset. */
+  expiresAt?: string;
   unlimited?: boolean;
 }
 export interface Snapshot {
@@ -43,9 +45,12 @@ export interface Result {
 }
 export class UsageError extends Error {
   readonly status: Exclude<Result["status"], "ok">;
-  constructor(status: Exclude<Result["status"], "ok">, message: string) {
+  /** Short service error identifier (never a message body), for adapters to explain. */
+  readonly code?: string;
+  constructor(status: Exclude<Result["status"], "ok">, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 type JsonObject = Record<string, unknown>;

@@ -7,6 +7,7 @@ import { BUILTINS } from "./providers.ts";
 import { renderResults, safe, withoutParentheses } from "./render.ts";
 import { showDetails } from "./details.ts";
 import { UsageError } from "./types.ts";
+import { discoverHints } from "./integration.ts";
 
 const HELP = [
   "pi-usage",
@@ -34,7 +35,9 @@ function show(ctx: ExtensionContext, lines: string[]): void {
 export default function piUsage(pi: ExtensionAPI): void {
   let active: AbortController | undefined;
   let lifetime = new AbortController();
-  const status = new UsageStatus();
+  // Asked fresh for every query: extensions may load, reload, or unload at any time.
+  const hints = () => discoverHints(pi.events);
+  const status = new UsageStatus(hints);
   pi.on("session_start", (_event, ctx) => {
     lifetime.abort();
     lifetime = new AbortController(); active = undefined;
@@ -87,15 +90,15 @@ export default function piUsage(pi: ExtensionAPI): void {
         const config = await loadConfig();
         if (signal.aborted) return;
         if (command === "list") {
-          const accounts = accountsFor(config, ctx);
-          await showDetails(ctx, ["pi-usage · 账户", ...accounts.map(a => `  ${safe(a.id)} → ${safe(a.provider)}${a.request ? " · 自定义 HTTP" : a.authSource === "codex-cli" ? " · Codex CLI" : BUILTINS[a.adapter ?? a.provider] ? "" : " · 暂无内置查询"}`),
+          const accounts = accountsFor(config, ctx, hints());
+          await showDetails(ctx, ["pi-usage · 账户", ...accounts.map(a => `  ${safe(a.id)} → ${safe(a.provider)}${a.request ? " · 自定义 HTTP" : a.authSource === "codex-cli" ? " · Codex CLI" : BUILTINS[a.adapter ?? a.provider] ? (a.adapter && a.adapter !== a.provider ? ` · 适配器 ${safe(a.adapter)}` : "") : " · 暂无内置查询"}${a.discoveredBy ? ` · 由 ${safe(a.discoveredBy)} 声明` : ""}`),
             "", "内置适配器，* 表示实验性或非公开查询接口：",
             ...Object.entries(BUILTINS).map(([id, info]) => `  ${id}${info.experimental ? " *" : ""}`),
             "", `配置文件：${safe(configPath())}`, "多个自定义账户可使用不同 id、相同 provider。"], signal);
           return;
         }
         show(ctx, ["pi-usage · 正在查询账户…"]);
-        const results = await queryUsage(config, ctx, signal, { target: command === "query" ? undefined : command });
+        const results = await queryUsage(config, ctx, signal, { target: command === "query" ? undefined : command, hints: hints() });
         if (signal.aborted) return;
         if (!results.length) {
           show(ctx, ["pi-usage：没有可查询账户。请先 /login、选择模型，或添加用户级配置。", `配置文件：${safe(configPath())}`, "/usage list 查看账户；/usage help 查看帮助。"]);

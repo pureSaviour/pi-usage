@@ -30,6 +30,8 @@ export interface Account {
   tokenEnv?: string;
   authSource?: "codex-cli";
   enabled?: boolean;
+  /** Internal: extension that declared this provider via the integration protocol. Not a config key. */
+  discoveredBy?: string;
   request?: {
     url: string;
     method?: "GET" | "POST";

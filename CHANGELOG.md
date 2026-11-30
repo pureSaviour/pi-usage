@@ -1,0 +1,29 @@
+# Changelog
+
+## 0.3.0
+
+### 新增
+
+- 火山方舟适配器，使用火山引擎 AccessKey 签名查询管控面接口：
+  - `volcengine-ark`：按量付费账户余额，以及每个模型生效中的资源包剩余量、总量与到期时间；
+  - `volcengine-coding`：Coding Plan 5 小时、每周、每月窗口，实验性；
+  - `volcengine-agent`：个人版 Agent Plan 各窗口 AFP 用量，实验性。
+- 扩展集成接口 v1：其他扩展响应 `pi-usage:v1:discover` 事件，声明 provider 应使用的内置适配器。见 `docs/INTEGRATION.md`。
+- `QueryAuth.env`：携带 Pi 凭据解析结果中的 provider 级配置，供需要额外凭据的适配器读取。
+- `Metric.expiresAt`：额度到期时间，与重置时间分开显示。
+- `/usage list` 显示由扩展声明的账户及其适配器。
+- 框架文档 `docs/ARCHITECTURE.md`，离线测试 `npm test`。
+
+### 变更
+
+- `requestJson` 可选读取 4xx JSON 错误体中的错误码，只保留短标识符，正文仍不展示。
+- `UsageError` 增加可选 `code` 字段。
+
+## 0.2.0-beta.1
+
+- 统一状态栏、详情与指定账户的查询路径。
+- Codex 配额查询使用匹配的 OAuth 凭据。
+
+## 0.1.0
+
+- 首个版本。

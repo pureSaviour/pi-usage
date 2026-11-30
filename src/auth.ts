@@ -10,6 +10,12 @@ export interface QueryAuth {
   oauth: boolean;
   accountId?: string;
   openAIDirect?: boolean;
+  /**
+   * Provider-scoped values from Pi's resolved auth (`AuthResult.env`), e.g. the
+   * billing AccessKey pair a provider extension stored next to its API key.
+   * Adapters read only the names they document; never log or render it.
+   */
+  env?: Readonly<Record<string, string>>;
 }
 function tokenClaims(token: string): Record<string, unknown> {
   // Routing hints only, not identity verification. Never log or expose claims.
@@ -92,6 +98,8 @@ export async function resolveAuth(ctx: ExtensionContext, provider: string, token
     }
   }
   if (!token) throw new UsageError("missing-auth", `未找到 ${provider} 的可用凭据，请先 /login 或配置 tokenEnv。`);
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(resolved?.env ?? {})) if (typeof value === "string" && value) env[key] = value;
   const metadata = openAIMetadata(tokenClaims(token));
   if (provider === "openai-codex" && oauth && !metadata.accountId && !metadata.openAIDirect) {
     // Use stored metadata only when it belongs to the exact resolved access token.
@@ -101,7 +109,7 @@ export async function resolveAuth(ctx: ExtensionContext, provider: string, token
       if (stored?.type === "oauth" && stored.access === token) metadata.accountId = text(stored.accountId);
     } catch { /* No safe account ID fallback. */ }
   }
-  return { token, oauth, ...metadata,
+  return { token, oauth, ...metadata, ...(Object.keys(env).length ? { env } : {}),
     // Current Pi's openai OAuth flow is the direct API grant. This fallback
     // also covers opaque access tokens without inspecting stored credentials.
     ...(provider === "openai" && oauth ? { openAIDirect: true } : {}),

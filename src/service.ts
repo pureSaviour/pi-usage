@@ -2,12 +2,16 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isApiAccount, readCodexCliAuth, resolveAuth } from "./auth.ts";
 import { BUILTINS, queryBuiltin, unsupported } from "./providers.ts";
 import { queryCustom } from "./custom.ts";
+import type { Hints } from "./integration.ts";
 import { UsageError, type Result } from "./types.ts";
 import type { Account, Config } from "./config.ts";
 
 const CODEX = "openai-codex";
 
-export function accountsFor(config: Config, ctx: ExtensionContext): Account[] {
+const NO_HINTS: Hints = new Map();
+
+/** Automatic accounts first, then enabled configured ones. Hints fill in adapters, never override config. */
+export function accountsFor(config: Config, ctx: ExtensionContext, hints: Hints = NO_HINTS): Account[] {
   const configuredProviders = new Set(config.accounts.map(a => a.provider));
   const configuredIds = new Set(config.accounts.map(a => a.id));
   const providers = new Set([
@@ -19,10 +23,17 @@ export function accountsFor(config: Config, ctx: ExtensionContext): Account[] {
   const automatic: Account[] = [];
   for (const provider of providers) {
     if (configuredProviders.has(provider) || config.disabledProviders.includes(provider) || configuredIds.has(provider)) continue;
-    if (ctx.modelRegistry.getProviderAuthStatus(provider).configured)
-      automatic.push({ id: provider, provider, name: BUILTINS[provider]?.name ?? provider });
+    if (!ctx.modelRegistry.getProviderAuthStatus(provider).configured) continue;
+    const hint = hints.get(provider);
+    automatic.push({ id: provider, provider, name: BUILTINS[provider]?.name ?? hint?.name ?? provider,
+      ...(hint && hint.adapter !== provider ? { adapter: hint.adapter } : {}),
+      ...(hint?.source ? { discoveredBy: hint.source } : {}) });
   }
-  return [...automatic, ...config.accounts.filter(a => a.enabled !== false)];
+  const configured = config.accounts.filter(a => a.enabled !== false).map(a => {
+    const hint = hints.get(a.provider);
+    return hint && a.adapter === undefined && !a.request && hint.adapter !== a.provider ? { ...a, adapter: hint.adapter } : a;
+  });
+  return [...automatic, ...configured];
 }
 
 function matchAccounts(accounts: Account[], provider: string, byAccountId = false): Account[] {
@@ -30,11 +41,11 @@ function matchAccounts(accounts: Account[], provider: string, byAccountId = fals
   return exact ? [exact] : accounts.filter(a => a.provider === provider);
 }
 
-function selectAccounts(config: Config, ctx: ExtensionContext, target?: string): Account[] {
+function selectAccounts(config: Config, ctx: ExtensionContext, target: string | undefined, hints: Hints): Account[] {
   const model = ctx.model;
   const provider = target || model?.provider;
   if (!provider) return [];
-  const accounts = accountsFor(config, ctx);
+  const accounts = accountsFor(config, ctx, hints);
   if (target === "all") return accounts;
 
   const selected = matchAccounts(accounts, provider, Boolean(target));
@@ -49,7 +60,8 @@ function selectAccounts(config: Config, ctx: ExtensionContext, target?: string):
     if (codex.length) return codex;
   }
   // Explain missing auth or unsupported queries rather than silently omitting them.
-  return selected.length ? selected : [{ id: provider, provider }];
+  const hint = hints.get(provider);
+  return selected.length ? selected : [{ id: provider, provider, ...(hint ? { adapter: hint.adapter, name: hint.name } : {}) }];
 }
 
 async function queryAccount(account: Account, config: Config, ctx: ExtensionContext, shutdown: AbortSignal): Promise<Result> {
@@ -92,8 +104,8 @@ async function queryAccount(account: Account, config: Config, ctx: ExtensionCont
 
 /** Shared entry point. The footer limits the same ordered query to its first account. */
 export async function queryUsage(config: Config, ctx: ExtensionContext, signal: AbortSignal,
-  { target, firstOnly }: { target?: string; firstOnly?: boolean } = {}): Promise<Result[]> {
-  const selected = selectAccounts(config, ctx, target);
+  { target, firstOnly, hints = NO_HINTS }: { target?: string; firstOnly?: boolean; hints?: Hints } = {}): Promise<Result[]> {
+  const selected = selectAccounts(config, ctx, target, hints);
   const accounts = firstOnly ? selected.slice(0, 1) : selected;
   const results: Result[] = new Array(accounts.length);
   let next = 0;

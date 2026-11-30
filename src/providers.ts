@@ -1,6 +1,7 @@
 import type { QueryAuth } from "./auth.ts";
 import { queryCodexUsage } from "./codex.ts";
 import { requestJson } from "./http.ts";
+import { queryVolcAgentPlan, queryVolcArk, queryVolcCodingPlan } from "./volcengine.ts";
 import { array, compact, numeric, object, quota, text, timestamp, UsageError, type Metric, type Snapshot } from "./types.ts";
 
 export const BUILTINS: Record<string, { name: string; experimental?: boolean }> = Object.assign(Object.create(null), {
@@ -19,6 +20,9 @@ export const BUILTINS: Record<string, { name: string; experimental?: boolean }> 
   "minimax-cn": { name: "MiniMax 中国 Coding Plan", experimental: true },
   "vercel-ai-gateway": { name: "Vercel AI Gateway" },
   siliconflow: { name: "SiliconFlow" },
+  "volcengine-ark": { name: "火山方舟" },
+  "volcengine-coding": { name: "火山方舟 Coding Plan", experimental: true },
+  "volcengine-agent": { name: "火山方舟 Agent Plan", experimental: true },
 });
 const UNSUPPORTED: Record<string, string> = {
   google: "Gemini API key 不提供账户余额/订阅配额查询；Google Cloud 账单需要单独权限。",
@@ -187,6 +191,10 @@ export async function queryBuiltin(adapter: string, auth: QueryAuth, signal: Abo
       snapshot = { metrics: compact([balance("账户总余额", data.totalBalance, "CNY"), balance("充值余额", data.chargeBalance, "CNY"), balance("赠送余额", data.balance, "CNY")]) };
       break;
     }
+    // AccessKey-signed control-plane queries; the Ark API key is not used.
+    case "volcengine-ark": return queryVolcArk(auth, signal);
+    case "volcengine-coding": return queryVolcCodingPlan(auth, signal);
+    case "volcengine-agent": return queryVolcAgentPlan(auth, signal);
     default: return unsupported(adapter);
   }
   return requireMetrics(snapshot);
